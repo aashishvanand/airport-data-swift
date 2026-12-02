@@ -8,7 +8,8 @@ public struct Airport: Equatable, Sendable {
     public let icao: String
     /// Timezone identifier (e.g. "Asia/Singapore")
     public let time: String
-    /// UTC offset in hours
+    /// UTC offset in hours. A July snapshot that ignores daylight saving time;
+    /// use ``AirportData/getUtcOffset(_:at:)`` for the offset at a given moment.
     public let utc: Double
     /// 2-letter ISO country code
     public let countryCode: String
@@ -38,6 +39,14 @@ public struct Airport: Equatable, Sendable {
     public let radarboxUrl: String
     /// FlightAware tracking URL
     public let flightawareUrl: String
+    /// FAA location identifier for US airports whose FAA code is not a 4-character ICAO code
+    /// (e.g. "80F"). Empty otherwise.
+    public let faaCode: String
+    /// City or municipality served (e.g. "New York"). Empty when unknown.
+    public let city: String
+    /// IATA city/metro area code (e.g. "NYC" for JFK, LGA and EWR). Equals the airport's own
+    /// IATA code for single-airport cities. Empty when unknown.
+    public let cityCode: String
 
     public init(
         iata: String,
@@ -57,7 +66,10 @@ public struct Airport: Equatable, Sendable {
         runwayLength: Int?,
         flightradar24Url: String,
         radarboxUrl: String,
-        flightawareUrl: String
+        flightawareUrl: String,
+        faaCode: String = "",
+        city: String = "",
+        cityCode: String = ""
     ) {
         self.iata = iata
         self.icao = icao
@@ -77,5 +89,8 @@ public struct Airport: Equatable, Sendable {
         self.flightradar24Url = flightradar24Url
         self.radarboxUrl = radarboxUrl
         self.flightawareUrl = flightawareUrl
+        self.faaCode = faaCode
+        self.city = city
+        self.cityCode = cityCode
     }
 }

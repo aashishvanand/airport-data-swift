@@ -41,17 +41,99 @@ public enum AirportData {
         return airports
     }
 
-    /// Searches for airports by name (case-insensitive, minimum 2 characters).
-    /// - Parameter query: The search query.
+    /// Searches for airports by name. Partial, case- and accent-insensitive matching
+    /// ("Zurich" matches "Zürich"). For city-aware, ranked results use ``search(_:options:)``.
+    /// - Parameter query: The search query (at least 2 letters or digits).
     /// - Returns: An array of airports whose names contain the query string.
-    /// - Throws: `AirportDataError.invalidInput` if the query is less than 2 characters.
+    /// - Throws: `AirportDataError.invalidInput` if the query has fewer than 2 letters or digits.
     public static func searchByName(_ query: String) throws -> [Airport] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count >= 2 else {
-            throw AirportDataError.invalidInput("Search query must be at least 2 characters")
+        let normalized = TextNormalizer.normalize(query)
+        guard normalized.count >= 2 else {
+            throw AirportDataError.invalidInput("Search query must contain at least 2 letters or digits")
         }
-        let lowered = trimmed.lowercased()
-        return store.airports.filter { $0.airport.lowercased().contains(lowered) }
+        let index = store.searchIndex
+        return index.airports.indices
+            .filter { index.keys[$0].name.contains(normalized) }
+            .map { index.airports[$0] }
+    }
+
+    /// Unified, ranked airport search across codes, cities and names.
+    ///
+    /// Ranking: exact IATA > exact ICAO > IATA city/metro code ("NYC", "LON") > exact city >
+    /// city prefix > name prefix > name word prefix > substring > typo-tolerant match.
+    /// Within each tier, large airports with scheduled service rank first. Matching is case-
+    /// and accent-insensitive ("zurich" finds "Zürich"), an exact city match pulls in the rest
+    /// of the metro area, and common former names are recognized ("Bombay", "Peking", "Roma").
+    ///
+    /// ```swift
+    /// try AirportData.search("New York").map(\.airport.iata)  // ["JFK", "EWR", "LGA", ...]
+    /// try AirportData.search("frankfrut").first?.airport.iata  // "FRA"
+    /// try AirportData.search("paris", options: SearchOptions(limit: 3, scheduledOnly: true))
+    /// ```
+    /// - Parameters:
+    ///   - query: Search text (at most 100 characters, with at least 2 letters or digits).
+    ///   - options: Limit and filters.
+    /// - Returns: Ranked results, each with a score and match type.
+    /// - Throws: `AirportDataError.invalidInput` if the query or options are invalid.
+    public static func search(_ query: String, options: SearchOptions = SearchOptions()) throws -> [AirportSearchResult] {
+        guard query.unicodeScalars.count <= 100 else {
+            throw AirportDataError.invalidInput("Search query must not exceed 100 characters")
+        }
+        guard TextNormalizer.normalize(query).count >= 2 else {
+            throw AirportDataError.invalidInput("Search query must contain at least 2 letters or digits")
+        }
+        guard (1...100).contains(options.limit) else {
+            throw AirportDataError.invalidInput("Invalid limit. Must be between 1 and 100")
+        }
+        if let types = options.types,
+           types.isEmpty || types.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            throw AirportDataError.invalidInput("Invalid types. Expected a non-empty array of airport type strings")
+        }
+        var countryCode: String?
+        if let cc = options.countryCode?.trimmingCharacters(in: .whitespaces) {
+            guard cc.count == 2, cc.allSatisfy({ $0.isASCII && $0.isLetter }) else {
+                throw AirportDataError.invalidInput("Invalid countryCode. Expected a 2-letter country code, e.g. \"GB\"")
+            }
+            countryCode = cc.uppercased()
+        }
+        let index = store.searchIndex
+        return index.rank(query, options: options, countryCode: countryCode).map {
+            AirportSearchResult(
+                airport: index.airports[$0.index],
+                score: ($0.score * 100).rounded() / 100,
+                matchType: $0.matchType
+            )
+        }
+    }
+
+    /// Finds airports serving a city: a case- and accent-insensitive exact match on the city name,
+    /// major scheduled-service airports first. Common former and alternative names are recognized
+    /// ("Bombay", "Bangalore", "Peking", "Athens", "Roma").
+    ///
+    /// Some airports list the municipality they are in rather than the metro area they serve
+    /// (EWR is "Newark"); use ``getAirportsByCityCode(_:)`` for metro areas.
+    /// - Parameter city: City name (e.g. "London", "São Paulo", "sao paulo").
+    /// - Returns: Matching airports (empty if none).
+    /// - Throws: `AirportDataError.invalidInput` if the city is blank.
+    public static func getAirportsByCity(_ city: String) throws -> [Airport] {
+        let key = TextNormalizer.normalize(city)
+        guard !key.isEmpty else {
+            throw AirportDataError.invalidInput("City must be a non-empty string")
+        }
+        return store.searchIndex.airports(forCity: key)
+    }
+
+    /// Finds all airports sharing an IATA city/metro code ("NYC" -> JFK, EWR, LGA, ...;
+    /// "LON" -> LHR, LGW, STN, ...), major airports first. Case-insensitive.
+    /// - Parameter cityCode: 3-letter IATA city code.
+    /// - Returns: Matching airports (empty if none).
+    /// - Throws: `AirportDataError.invalidInput` if the code is not 3 letters.
+    public static func getAirportsByCityCode(_ cityCode: String) throws -> [Airport] {
+        let code = cityCode.trimmingCharacters(in: .whitespaces).uppercased()
+        guard code.count == 3, code.allSatisfy({ $0.isASCII && $0.isUppercase }) else {
+            throw AirportDataError.invalidInput("Invalid city code format. Please provide a 3-letter code, e.g. \"NYC\"")
+        }
+        return store.searchIndex.airports(forCityCode: code)
     }
 
     // MARK: - Geographic Functions
@@ -61,11 +143,13 @@ public enum AirportData {
     ///   - latitude: Latitude of the reference point.
     ///   - longitude: Longitude of the reference point.
     ///   - radiusKm: Radius in kilometers.
+    ///   - limit: Optional maximum number of results (the nearest ones).
     /// - Returns: An array of `AirportWithDistance` sorted by distance.
     public static func findNearbyAirports(
         latitude: Double,
         longitude: Double,
-        radiusKm: Double
+        radiusKm: Double,
+        limit: Int? = nil
     ) -> [AirportWithDistance] {
         var results: [AirportWithDistance] = []
         for airport in store.airports {
@@ -77,7 +161,9 @@ public enum AirportData {
                 results.append(AirportWithDistance(airport: airport, distance: dist))
             }
         }
-        return results.sorted { $0.distance < $1.distance }
+        let sorted = results.sorted { $0.distance < $1.distance }
+        if let limit = limit { return Array(sorted.prefix(max(limit, 0))) }
+        return sorted
     }
 
     /// Calculates the great-circle distance between two airports.
@@ -159,16 +245,19 @@ public enum AirportData {
     /// Finds airports by their type.
     /// - Parameter type: Airport type (large_airport, medium_airport, small_airport, heliport, seaplane_base).
     ///   Use "airport" to match all airport types (large, medium, small).
+    /// - Parameter limit: Optional maximum number of results.
     /// - Returns: An array of matching airports.
-    public static func getAirportsByType(_ type: String) -> [Airport] {
+    public static func getAirportsByType(_ type: String, limit: Int? = nil) -> [Airport] {
         let lowered = type.lowercased().trimmingCharacters(in: .whitespaces)
-        if lowered == "airport" {
-            return store.airports.filter {
-                let t = $0.type.lowercased()
-                return t.contains("airport")
-            }
+        let matches: (Airport) -> Bool = lowered == "airport"
+            ? { $0.type.lowercased().contains("airport") }
+            : { $0.type.lowercased() == lowered }
+        guard let limit = limit else { return store.airports.filter(matches) }
+        var results: [Airport] = []
+        for airport in store.airports where results.count < limit && matches(airport) {
+            results.append(airport)
         }
-        return store.airports.filter { $0.type.lowercased() == lowered }
+        return results
     }
 
     /// Finds all airports within a specific timezone.
@@ -191,10 +280,19 @@ public enum AirportData {
     public static func findAirports(_ filter: AirportFilter) -> [Airport] {
         return store.airports.filter { airport in
             if let cc = filter.countryCode {
-                guard airport.countryCode.uppercased() == cc.uppercased() else { return false }
+                guard airport.countryCode.uppercased() == cc.trimmingCharacters(in: .whitespaces).uppercased() else { return false }
             }
             if let cont = filter.continent {
-                guard airport.continent.uppercased() == cont.uppercased() else { return false }
+                guard airport.continent.uppercased() == cont.trimmingCharacters(in: .whitespaces).uppercased() else { return false }
+            }
+            if let city = filter.city {
+                guard airport.city == city else { return false }
+            }
+            if let code = filter.cityCode {
+                guard airport.cityCode == code.trimmingCharacters(in: .whitespaces).uppercased() else { return false }
+            }
+            if let code = filter.faaCode {
+                guard airport.faaCode == code.trimmingCharacters(in: .whitespaces).uppercased() else { return false }
             }
             if let t = filter.type {
                 let loweredFilter = t.lowercased()
@@ -215,22 +313,17 @@ public enum AirportData {
         }
     }
 
-    /// Provides autocomplete suggestions for search interfaces (returns max 10 results).
-    /// - Parameter query: The search query (minimum 1 character).
-    /// - Returns: Up to 10 airports matching by name or IATA code.
+    /// Provides up to 10 autocomplete suggestions, ranked like ``search(_:options:)`` without typo
+    /// tolerance: IATA/ICAO codes (including partial ICAO codes), cities, metro codes and names,
+    /// major airports first.
+    /// - Parameter query: The search query (2-100 characters; anything else returns `[]`).
+    /// - Returns: Up to 10 matching airports.
     public static func getAutocompleteSuggestions(_ query: String) -> [Airport] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return [] }
-        let lowered = trimmed.lowercased()
-        var results: [Airport] = []
-        for airport in store.airports {
-            if airport.airport.lowercased().contains(lowered) ||
-               airport.iata.lowercased().contains(lowered) {
-                results.append(airport)
-                if results.count >= 10 { break }
-            }
-        }
-        return results
+        let length = query.unicodeScalars.count
+        guard length >= 2 && length <= 100 else { return [] }
+        let index = store.searchIndex
+        return index.rank(query, options: SearchOptions(limit: 10, fuzzy: false), countryCode: nil)
+            .map { index.airports[$0.index] }
     }
 
     /// Gets external links for an airport.
@@ -364,30 +457,26 @@ public enum AirportData {
 
     /// Validates if an IATA code exists in the database.
     /// - Parameter code: The IATA code to validate.
-    /// - Returns: `true` if the code is a valid 3-letter uppercase IATA code that exists in the database.
+    /// - Returns: `true` if the code is 3 letters (any case) and exists in the database.
     public static func validateIataCode(_ code: String) -> Bool {
-        let trimmed = code.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count == 3 else { return false }
-        // Must be all uppercase letters
-        guard trimmed == trimmed.uppercased(),
-              trimmed.allSatisfy({ $0.isUppercase && $0.isASCII }) else {
+        let normalized = code.trimmingCharacters(in: .whitespaces).uppercased()
+        guard normalized.count == 3,
+              normalized.allSatisfy({ $0.isUppercase && $0.isASCII }) else {
             return false
         }
-        return store.iataIndex[trimmed] != nil
+        return store.iataIndex[normalized] != nil
     }
 
     /// Validates if an ICAO code exists in the database.
     /// - Parameter code: The ICAO code to validate.
-    /// - Returns: `true` if the code is a valid 4-character uppercase ICAO code that exists in the database.
+    /// - Returns: `true` if the code is 4 letters or digits (any case) and exists in the database.
     public static func validateIcaoCode(_ code: String) -> Bool {
-        let trimmed = code.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count == 4 else { return false }
-        // Must be all uppercase alphanumeric
-        guard trimmed == trimmed.uppercased(),
-              trimmed.allSatisfy({ ($0.isUppercase || $0.isNumber) && $0.isASCII }) else {
+        let normalized = code.trimmingCharacters(in: .whitespaces).uppercased()
+        guard normalized.count == 4,
+              normalized.allSatisfy({ ($0.isUppercase || $0.isNumber) && $0.isASCII }) else {
             return false
         }
-        return store.icaoIndex[trimmed] != nil
+        return store.icaoIndex[normalized] != nil
     }
 
     /// Gets the count of airports matching the given filters without fetching all data.
@@ -407,6 +496,103 @@ public enum AirportData {
     public static func isAirportOperational(_ code: String) throws -> Bool {
         let airport = try resolveAirport(code)
         return airport.scheduledService
+    }
+
+    // MARK: - Time Zone & Local Time
+
+    private static func timeZone(forAirport code: String) throws -> TimeZone {
+        let airport = try resolveAirport(code)
+        guard let zone = TimeZone(identifier: airport.time) else {
+            throw AirportDataError.invalidInput("Unknown time zone '\(airport.time)' for airport \(code)")
+        }
+        return zone
+    }
+
+    /// Gets an airport's real UTC offset at a given moment, accounting for daylight saving time.
+    /// Prefer this over ``Airport/utc``, which is a July snapshot.
+    ///
+    /// ```swift
+    /// try AirportData.getUtcOffset("JFK", at: july)     // -4 (EDT)
+    /// try AirportData.getUtcOffset("JFK", at: december) // -5 (EST)
+    /// ```
+    /// - Parameters:
+    ///   - code: IATA or ICAO code.
+    ///   - date: The instant to evaluate (default: now).
+    /// - Returns: Offset in hours (e.g. -5, 5.5).
+    /// - Throws: `AirportDataError.noDataFound` if the airport is not found.
+    public static func getUtcOffset(_ code: String, at date: Date = Date()) throws -> Double {
+        let zone = try timeZone(forAirport: code)
+        return Double(zone.secondsFromGMT(for: date)) / 3600
+    }
+
+    /// Gets the local date and time at an airport, accounting for daylight saving time.
+    /// - Parameters:
+    ///   - code: IATA or ICAO code.
+    ///   - date: The instant to convert (default: now).
+    /// - Returns: Local time details.
+    /// - Throws: `AirportDataError.noDataFound` if the airport is not found.
+    public static func getLocalTime(_ code: String, at date: Date = Date()) throws -> AirportLocalTime {
+        let zone = try timeZone(forAirport: code)
+        let offset = zone.secondsFromGMT(for: date)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+
+        // The standard offset is the lower of the January/July offsets (works in both
+        // hemispheres). When they agree, any other offset is a temporary shift such as
+        // Morocco's Ramadan change, which is a negative DST.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        func offsetAt(month: Int) -> Int {
+            let instant = utc.date(from: DateComponents(year: parts.year, month: month, day: 1))!
+            return zone.secondsFromGMT(for: instant)
+        }
+        let standard = min(offsetAt(month: 1), offsetAt(month: 7))
+
+        let minutes = abs(offset) / 60
+        let offsetString = String(format: "%@%02d:%02d", offset < 0 ? "-" : "+", minutes / 60, minutes % 60)
+        let dateString = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        let timeString = String(format: "%02d:%02d:%02d", parts.hour!, parts.minute!, parts.second!)
+        return AirportLocalTime(
+            timeZone: zone.identifier,
+            iso: "\(dateString)T\(timeString)\(offsetString)",
+            date: dateString,
+            time: timeString,
+            utcOffset: Double(offset) / 3600,
+            utcOffsetString: offsetString,
+            isDst: offset != standard
+        )
+    }
+
+    /// Formats an instant in an airport's local time with `DateFormatter`.
+    ///
+    /// With no `format`, uses `dateStyle` and `timeStyle` (default medium date and short time,
+    /// e.g. "Nov 10, 2026 at 9:00 AM" in en_US). With a `format` (a `DateFormatter` pattern such
+    /// as "HH:mm zzz"), the styles are ignored.
+    /// - Parameters:
+    ///   - code: IATA or ICAO code.
+    ///   - date: The instant to format (default: now).
+    ///   - locale: Locale for names and localized styles (default: en_US).
+    /// - Throws: `AirportDataError.noDataFound` if the airport is not found.
+    public static func formatAirportTime(
+        _ code: String,
+        at date: Date = Date(),
+        locale: Locale = Locale(identifier: "en_US"),
+        dateStyle: DateFormatter.Style = .medium,
+        timeStyle: DateFormatter.Style = .short,
+        format: String? = nil
+    ) throws -> String {
+        let formatter = DateFormatter()
+        formatter.timeZone = try timeZone(forAirport: code)
+        formatter.locale = locale
+        if let format = format {
+            formatter.dateFormat = format
+        } else {
+            formatter.dateStyle = dateStyle
+            formatter.timeStyle = timeStyle
+        }
+        return formatter.string(from: date)
     }
 
     // MARK: - Internal Helpers

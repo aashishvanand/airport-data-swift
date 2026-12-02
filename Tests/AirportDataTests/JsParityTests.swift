@@ -1,0 +1,174 @@
+import XCTest
+@testable import AirportData
+
+/// Expected values come from airport-data-js 4.1.1 on the same dataset.
+final class JsParityTests: XCTestCase {
+
+    private func code(_ a: Airport) -> String { a.iata.isEmpty ? a.icao : a.iata }
+    private func codes(_ airports: [Airport]) -> [String] { airports.map(code) }
+    private func search(_ query: String, _ options: SearchOptions = SearchOptions(limit: 6)) throws -> [String] {
+        try AirportData.search(query, options: options).map { code($0.airport) }
+    }
+    private func instant(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    func testNormalizesTextLikeJs() {
+        let cases: [String: String] = [
+            "Zürich": "zurich", "Tromsø": "tromso", "Łódź": "lodz", "Straße": "strasse",
+            "São Paulo": "sao paulo", "  New-York!": "new york", "e\u{301}te": "ete",
+            "Hồ Chí Minh": "ho chi minh",
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(TextNormalizer.normalize(input), expected, input)
+        }
+    }
+
+    func testSearchRankingMatchesJs() throws {
+        let cases: [(String, [String])] = [
+            ("New York", ["JFK", "EWR", "LGA", "JRE", "NBP", "NES"]),
+            ("LON", ["LHR", "LGW", "STN", "LTN", "LCY", "SEN"]),
+            ("heathrow", ["LHR"]),
+            ("frankfrut", ["FRA", "HHN", "KFKR", "FFT", "QEF", "K6B4"]),
+            ("paris", ["ORY", "CDG", "BVA", "XCR", "JDP", "JPU"]),
+            ("zurich", ["ZRH", "LSMD"]),
+            ("Bombay", ["BOM", "HLBU"]),
+            ("lhr", ["LHR"]),
+            ("EGL", ["EGL", "LFDE", "KZ01", "EGLB", "KEG", "YABG"]),
+            ("Tromsø", ["TOS"]),
+            ("san fran", ["SFO", "SPTE", "SPSF", "SEFM", "PEG", "SI79"]),
+            ("munchen", ["MUC", "AGB", "EDNS"]),
+            ("sao paulo", ["GRU", "VCP", "CGH", "JHF", "RTE", "OLC"]),
+            ("KJFK", ["JFK"]),
+            ("tokyo", ["NRT", "HND", "OKO", "TYQ", "RJTI"]),
+            ("kiev", ["KBP", "IEV", "GML", "KEL"]),
+        ]
+        for (query, expected) in cases {
+            XCTAssertEqual(try search(query), expected, "search(\(query))")
+        }
+        let ny = try AirportData.search("New York")
+        XCTAssertEqual(ny[0].score, 8129.57)
+        XCTAssertEqual(ny[0].matchType, .city)
+        XCTAssertEqual(ny[1].matchType, .cityCode)
+        XCTAssertEqual(try AirportData.search("KJFK")[0].matchType, .icao)
+        XCTAssertEqual(try AirportData.search("frankfrut")[0].matchType, .fuzzy)
+        XCTAssertEqual(SearchMatchType.cityCode.rawValue, "city_code")
+    }
+
+    func testSearchOptionsAndValidation() throws {
+        XCTAssertEqual(try search("paris", SearchOptions(limit: 3, scheduledOnly: true)), ["ORY", "CDG", "BVA"])
+        XCTAssertEqual(
+            try search("london", SearchOptions(types: ["large_airport"], countryCode: "gb")),
+            ["LHR", "LGW", "STN", "LTN", "LCY"]
+        )
+        XCTAssertEqual(try search("frankfrut", SearchOptions(fuzzy: false)), [])
+
+        XCTAssertThrowsError(try AirportData.search("!!"))
+        XCTAssertThrowsError(try AirportData.search(String(repeating: "a", count: 101)))
+        XCTAssertThrowsError(try AirportData.search("paris", options: SearchOptions(limit: 0)))
+        XCTAssertThrowsError(try AirportData.search("paris", options: SearchOptions(limit: 101)))
+        XCTAssertThrowsError(try AirportData.search("paris", options: SearchOptions(countryCode: "GBR")))
+        XCTAssertThrowsError(try AirportData.search("paris", options: SearchOptions(types: [" "])))
+    }
+
+    func testAutocompleteUsesSearchRanking() {
+        XCTAssertEqual(
+            codes(AirportData.getAutocompleteSuggestions("Lon")),
+            ["LHR", "LGW", "STN", "LTN", "LCY", "SEN", "QQW", "BQH", "QQS", "QQK"]
+        )
+        XCTAssertEqual(
+            codes(AirportData.getAutocompleteSuggestions("EGL")),
+            ["EGL", "LFDE", "KZ01", "EGLB", "KEG", "YABG", "WIHI", "LHR", "LCY", "EGLJ"]
+        )
+        XCTAssertEqual(
+            codes(AirportData.getAutocompleteSuggestions("zur")),
+            ["ZRH", "LSMD", "NCE", "ERZ", "SZY", "SLSU", "EPRD", "RKZ"]
+        )
+        XCTAssertEqual(AirportData.getAutocompleteSuggestions("L").count, 0)
+    }
+
+    func testAirportsByCity() throws {
+        func top6(_ city: String) throws -> [String] { Array(codes(try AirportData.getAirportsByCity(city)).prefix(6)) }
+        XCTAssertEqual(try top6("London"), ["LHR", "LGW", "STN", "LCY", "YXU", "KUYF"])
+        XCTAssertEqual(try top6("sao paulo"), ["GRU", "CGH", "RTE"])
+        XCTAssertEqual(try top6("Bombay"), ["BOM"])
+        XCTAssertEqual(try top6("New York"), ["JFK", "LGA", "TSS", "JRA", "NYS", "JRB"])
+        XCTAssertEqual(try top6("Paris"), ["ORY", "CDG", "KPRG", "LBG", "PRX", "PHT"])
+        XCTAssertEqual(try top6("Nowhere"), [])
+        XCTAssertEqual(try AirportData.getAirportsByCity("London").count, 10)
+        XCTAssertThrowsError(try AirportData.getAirportsByCity(" - "))
+    }
+
+    func testAirportsByCityCode() throws {
+        XCTAssertEqual(
+            codes(try AirportData.getAirportsByCityCode("NYC")),
+            ["JFK", "EWR", "LGA", "JRE", "NBP", "NES", "NWS", "TSS", "JRA", "NYS", "JRB"]
+        )
+        XCTAssertEqual(
+            codes(try AirportData.getAirportsByCityCode("lon")),
+            ["LHR", "LGW", "STN", "LTN", "LCY", "SEN", "QQW", "BQH", "QQS", "QQK", "QQP", "QQU"]
+        )
+        XCTAssertEqual(codes(try AirportData.getAirportsByCityCode("TYO")), ["NRT", "HND", "OKO", "TYQ"])
+        XCTAssertEqual(try AirportData.getAirportsByCityCode("ZZZ").count, 0)
+        XCTAssertThrowsError(try AirportData.getAirportsByCityCode("NY"))
+    }
+
+    func testSearchByNameIsAccentInsensitive() throws {
+        XCTAssertEqual(codes(try AirportData.searchByName("Zurich")), ["ZRH"])
+        XCTAssertThrowsError(try AirportData.searchByName("!!"))
+    }
+
+    func testNearbyAndTypeLimits() {
+        XCTAssertEqual(AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50).count, 26)
+        let limited = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50, limit: 3)
+        XCTAssertEqual(codes(limited.map(\.airport)), ["QQW", "QQU", "QQS"])
+        XCTAssertEqual(AirportData.findNearbyAirports(latitude: -16.8, longitude: -179.99, radiusKm: 100).first?.airport.iata, "TVU")
+        XCTAssertEqual(codes(AirportData.getAirportsByType("large_airport", limit: 3)), ["AAL", "ABE", "ABQ"])
+        XCTAssertEqual(AirportData.getAirportsByType("airport", limit: 5).count, 5)
+    }
+
+    func testNewFieldsFiltersAndCodes() throws {
+        XCTAssertEqual(AirportData.getAirportCount(), 18765)
+        let faa = AirportData.findAirports(AirportFilter(faaCode: "80f"))
+        XCTAssertEqual(faa.count, 1)
+        XCTAssertEqual([faa[0].iata, faa[0].icao, faa[0].faaCode], ["ATE", "", "80F"])
+        XCTAssertEqual(AirportData.getAirportCount(AirportFilter(cityCode: "nyc")), 11)
+        let lhr = try AirportData.getAirportByIata(" lhr ")[0]
+        XCTAssertEqual([lhr.icao, lhr.city, lhr.cityCode], ["EGLL", "London", "LON"])
+        XCTAssertTrue(AirportData.validateIataCode("sin"))
+        XCTAssertTrue(AirportData.validateIcaoCode("wsss"))
+        XCTAssertFalse(AirportData.validateIataCode("HBE"))
+        let aly = try AirportData.getAirportByIata("ALY")[0]
+        XCTAssertEqual(aly.icao, "HEAX")
+        XCTAssertEqual(aly.elevationFt, 171)
+        XCTAssertEqual(aly.cityCode, "ALY")
+    }
+
+    func testTimeHelpersFollowDaylightSavingTime() throws {
+        XCTAssertEqual(try AirportData.getUtcOffset("JFK", at: instant("2026-07-01T12:00:00Z")), -4)
+        XCTAssertEqual(try AirportData.getUtcOffset("jfk", at: instant("2026-12-01T12:00:00Z")), -5)
+        XCTAssertEqual(try AirportData.getUtcOffset("DEL", at: instant("2026-01-01T00:00:00Z")), 5.5)
+        XCTAssertThrowsError(try AirportData.getUtcOffset("ZZZ"))
+
+        let cases: [(String, String, String, String, Double, Bool)] = [
+            ("LHR", "2026-07-01T12:00:00Z", "Europe/London", "2026-07-01T13:00:00+01:00", 1, true),
+            ("KJFK", "2026-11-10T12:00:00Z", "America/New_York", "2026-11-10T07:00:00-05:00", -5, false),
+            ("SYD", "2026-01-15T00:00:00Z", "Australia/Sydney", "2026-01-15T11:00:00+11:00", 11, true),
+            ("CMN", "2026-03-01T12:00:00Z", "Africa/Casablanca", "2026-03-01T12:00:00+00:00", 0, true),
+        ]
+        for (code, at, tz, iso, offset, dst) in cases {
+            let t = try AirportData.getLocalTime(code, at: instant(at))
+            XCTAssertEqual(t.timeZone, tz)
+            XCTAssertEqual(t.iso, iso)
+            XCTAssertEqual(t.date, String(iso.prefix(10)))
+            XCTAssertEqual(t.time, String(iso.dropFirst(11).prefix(8)))
+            XCTAssertEqual(t.utcOffset, offset)
+            XCTAssertEqual(t.utcOffsetString, String(iso.suffix(6)))
+            XCTAssertEqual(t.isDst, dst, code)
+        }
+
+        let nrt = instant("2026-11-10T00:00:00Z")
+        let formatted = try AirportData.formatAirportTime("NRT", at: nrt)
+        XCTAssertTrue(formatted.hasPrefix("Nov 10, 2026"), formatted)
+        XCTAssertTrue(formatted.contains("9:00"), formatted)
+        XCTAssertEqual(try AirportData.formatAirportTime("NRT", at: nrt, format: "HH:mm"), "09:00")
+    }
+}
