@@ -171,4 +171,30 @@ final class JsParityTests: XCTestCase {
         XCTAssertTrue(formatted.contains("9:00"), formatted)
         XCTAssertEqual(try AirportData.formatAirportTime("NRT", at: nrt, format: "HH:mm"), "09:00")
     }
+
+    func testSearchMatchesMultiWordTypos() throws {
+        let cases: [(String, String, Double)] = [
+            ("John F Kenedy", "JFK", 929.57),
+            ("Charles de Gaule", "CDG", 926.81),
+            ("Kenedy Internatonal", "JFK", 729.57),
+            ("heathrow airprt", "LHR", 927.8),
+        ]
+        for (query, want, score) in cases {
+            let top = try AirportData.search(query)[0]
+            XCTAssertEqual(code(top.airport), want, query)
+            XCTAssertEqual(top.score, score, query)
+            XCTAssertEqual(top.matchType, .fuzzy, query)
+        }
+        XCTAssertFalse(try search("Kenedy zzzzzz", SearchOptions()).contains("JFK"))
+        XCTAssertEqual(try search("John F Kenedy", SearchOptions(fuzzy: false)), [])
+    }
+
+    func testCurrentTimeZoneNames() throws {
+        let retired = Set(legacyTimeZones.keys)
+        XCTAssertEqual(AirportData.findAirports(AirportFilter()).filter { retired.contains($0.time) }.map(code), [])
+        let goh = try AirportData.getLocalTime("GOH", at: instant("2026-07-01T12:00:00Z"))
+        XCTAssertEqual(goh.timeZone, "America/Nuuk")
+        XCTAssertEqual(goh.iso, "2026-07-01T11:00:00-01:00")
+        XCTAssertEqual(try AirportData.getLocalTime("KBP", at: instant("2026-07-01T12:00:00Z")).timeZone, "Europe/Kyiv")
+    }
 }

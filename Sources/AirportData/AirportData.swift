@@ -502,7 +502,7 @@ public enum AirportData {
 
     private static func timeZone(forAirport code: String) throws -> TimeZone {
         let airport = try resolveAirport(code)
-        guard let zone = TimeZone(identifier: airport.time) else {
+        guard let zone = TimeZone(identifier: legacyTimeZones[airport.time] ?? airport.time) else {
             throw AirportDataError.invalidInput("Unknown time zone '\(airport.time)' for airport \(code)")
         }
         return zone

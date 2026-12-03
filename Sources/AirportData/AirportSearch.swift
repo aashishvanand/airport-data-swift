@@ -242,6 +242,36 @@ final class SearchIndex: @unchecked Sendable {
         var matchedCityCodes = cityAliases[q] ?? []
         var scored = [Scored]()
 
+        // Multi-word typos ("john f kenedy"): every query word must match some name word,
+        // as a prefix (0 edits) or within the word's own typo budget, and the summed edits
+        // must stay within the whole query's budget.
+        var tokenDistances = [String: Int]()
+        func tokenDistance(_ token: String, _ target: String) -> Int {
+            let cacheKey = token + " " + target
+            if let d = tokenDistances[cacheKey] { return d }
+            var d = 0
+            if !target.hasPrefix(token) {
+                let budget = token.utf8.count >= 8 ? 2 : (token.utf8.count >= 4 ? 1 : 0)
+                d = Self.boundedEditDistance(Array(token.utf8), Array(target.utf8), budget)
+                if d > budget { d = maxEdits + 1 }
+            }
+            tokenDistances[cacheKey] = d
+            return d
+        }
+        func multiTokenDistance(_ nameTokens: [String]) -> Int {
+            var total = 0
+            for t in qTokens {
+                var best = maxEdits + 1
+                for n in nameTokens {
+                    best = Swift.min(best, tokenDistance(t, n))
+                    if best == 0 { break }
+                }
+                total += best
+                if total > maxEdits { return maxEdits + 1 }
+            }
+            return total
+        }
+
         for (i, a) in airports.enumerated() {
             guard passes(a) else { continue }
             let key = keys[i]
@@ -277,10 +307,14 @@ final class SearchIndex: @unchecked Sendable {
             } else if options.fuzzy && maxEdits > 0 {
                 var best = maxEdits + 1
                 if hasCity { best = Self.boundedEditDistance(qBytes, Array(key.city.utf8), maxEdits) }
-                if best > maxEdits && qTokens.count == 1 {
-                    for token in key.nameTokens {
-                        best = Swift.min(best, Self.boundedEditDistance(qBytes, Array(token.utf8), maxEdits))
-                        if best == 1 { break }
+                if best > maxEdits {
+                    if qTokens.count == 1 {
+                        for token in key.nameTokens {
+                            best = Swift.min(best, Self.boundedEditDistance(qBytes, Array(token.utf8), maxEdits))
+                            if best == 1 { break }
+                        }
+                    } else {
+                        best = Swift.min(best, multiTokenDistance(key.nameTokens))
                     }
                 }
                 if best <= maxEdits {
@@ -317,3 +351,39 @@ final class SearchIndex: @unchecked Sendable {
         return Array(scored.prefix(options.limit))
     }
 }
+
+/// Retired IANA zone names and their current names. Some time zone databases (for
+/// example minimal Linux images) leave out the backward-compatible aliases.
+let legacyTimeZones: [String: String] = [
+    "America/Godthab": "America/Nuuk",
+    "America/Pangnirtung": "America/Iqaluit",
+    "America/Rainy_River": "America/Winnipeg",
+    "America/Thunder_Bay": "America/Toronto",
+    "America/Nipigon": "America/Toronto",
+    "America/Yellowknife": "America/Edmonton",
+    "America/Montreal": "America/Toronto",
+    "America/Santa_Isabel": "America/Tijuana",
+    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+    "America/Indianapolis": "America/Indiana/Indianapolis",
+    "Europe/Kiev": "Europe/Kyiv",
+    "Europe/Uzhgorod": "Europe/Kyiv",
+    "Europe/Zaporozhye": "Europe/Kyiv",
+    "Asia/Calcutta": "Asia/Kolkata",
+    "Asia/Katmandu": "Asia/Kathmandu",
+    "Asia/Rangoon": "Asia/Yangon",
+    "Asia/Saigon": "Asia/Ho_Chi_Minh",
+    "Asia/Dacca": "Asia/Dhaka",
+    "Asia/Thimbu": "Asia/Thimphu",
+    "Asia/Ulan_Bator": "Asia/Ulaanbaatar",
+    "Asia/Choibalsan": "Asia/Ulaanbaatar",
+    "Asia/Chongqing": "Asia/Shanghai",
+    "Asia/Harbin": "Asia/Shanghai",
+    "Asia/Kashgar": "Asia/Urumqi",
+    "Atlantic/Faeroe": "Atlantic/Faroe",
+    "Australia/Currie": "Australia/Hobart",
+    "Pacific/Enderbury": "Pacific/Kanton",
+    "Pacific/Johnston": "Pacific/Honolulu",
+    "Pacific/Ponape": "Pacific/Pohnpei",
+    "Pacific/Truk": "Pacific/Chuuk",
+    "Africa/Asmera": "Africa/Asmara",
+]
