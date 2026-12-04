@@ -360,7 +360,7 @@ final class AirportDataTests: XCTestCase {
     func testValidateIcaoCodeBadFormat() {
         XCTAssertFalse(AirportData.validateIcaoCode("ABC"))
         XCTAssertFalse(AirportData.validateIcaoCode("ABCDE"))
-        XCTAssertFalse(AirportData.validateIcaoCode("abcd"))
+        XCTAssertFalse(AirportData.validateIcaoCode("AB1!"))
         XCTAssertFalse(AirportData.validateIcaoCode(""))
     }
 
