@@ -7,6 +7,7 @@ final class AirportDataStore: @unchecked Sendable {
     private var _airports: [Airport]?
     private var _iataIndex: [String: [Airport]]?
     private var _icaoIndex: [String: [Airport]]?
+    private var _searchIndex: SearchIndex?
     private let lock = NSLock()
 
     private init() {}
@@ -49,6 +50,19 @@ final class AirportDataStore: @unchecked Sendable {
         _ = airports
         lock.lock()
         return _icaoIndex ?? [:]
+    }
+
+    /// Search keys, importance scores and city indexes (built on first use).
+    var searchIndex: SearchIndex {
+        let all = airports
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = _searchIndex {
+            return cached
+        }
+        let built = SearchIndex(airports: all)
+        _searchIndex = built
+        return built
     }
 
     /// Builds IATA and ICAO indexes in one pass. Must be called with lock held.
@@ -102,7 +116,10 @@ final class AirportDataStore: @unchecked Sendable {
                     runwayLength: (dict["runway_length"] as? NSNumber)?.intValue,
                     flightradar24Url: dict["flightradar24_url"] as? String ?? "",
                     radarboxUrl: dict["radarbox_url"] as? String ?? "",
-                    flightawareUrl: dict["flightaware_url"] as? String ?? ""
+                    flightawareUrl: dict["flightaware_url"] as? String ?? "",
+                    faaCode: dict["faa_code"] as? String ?? "",
+                    city: dict["city"] as? String ?? "",
+                    cityCode: dict["city_code"] as? String ?? ""
                 )
                 airports.append(airport)
             }

@@ -35,6 +35,10 @@ https://github.com/aashishvanand/airport-data-swift.git
 
 - Comprehensive airport database with worldwide coverage (18,000+ airports)
 - Search by IATA codes, ICAO codes, country, continent, and more
+- Ranked, typo-tolerant search across codes, cities and names (`search`)
+- City and metro-area lookups (`getAirportsByCity`, `getAirportsByCityCode`)
+- DST-aware local time helpers (`getUtcOffset`, `getLocalTime`, `formatAirportTime`)
+- Case- and whitespace-insensitive codes (`"lhr"`, `" LHR "` and `"LHR"` are equivalent)
 - Geographic proximity search with customizable radius
 - External links to Wikipedia, airport websites, and flight tracking services
 - Distance calculation between airports using the Haversine formula
@@ -59,7 +63,7 @@ public struct Airport {
     let iata: String              // 3-letter IATA code
     let icao: String              // 4-letter ICAO code
     let time: String              // Timezone identifier (e.g. "Asia/Singapore")
-    let utc: Double               // UTC offset in hours
+    let utc: Double               // UTC offset in hours (July snapshot, ignores DST: use getUtcOffset)
     let countryCode: String       // 2-letter ISO country code
     let continent: String         // 2-letter continent code (AS, EU, NA, SA, AF, OC, AN)
     let airport: String           // Airport name
@@ -74,6 +78,9 @@ public struct Airport {
     let flightradar24Url: String  // Flightradar24 tracking URL
     let radarboxUrl: String       // RadarBox tracking URL
     let flightawareUrl: String    // FlightAware tracking URL
+    let faaCode: String           // FAA identifier for US airports without a 4-letter ICAO code (e.g. "80F")
+    let city: String              // City or municipality served ("" when unknown)
+    let cityCode: String          // IATA city/metro code, e.g. "NYC", "LON" ("" when unknown)
 }
 ```
 
@@ -120,21 +127,59 @@ let airports = try AirportData.getAirportByIcao("EGLL")
 ```
 
 #### `searchByName(_:)`
-Searches for airports by name (case-insensitive, minimum 2 characters).
+Searches for airports by name (case- and accent-insensitive, at least 2 Latin letters or digits).
 
 ```swift
 let airports = try AirportData.searchByName("Heathrow")
 // Returns airports with 'Heathrow' in their name
+let zurich = try AirportData.searchByName("Zurich") // matches "Zürich"
+```
+
+#### `search(_:options:)`
+Unified, ranked search: exact IATA > ICAO > IATA city/metro code > exact city > city prefix >
+name prefix > substring > typo-tolerant match, with major scheduled-service airports first.
+Case- and accent-insensitive. An exact city match pulls in the rest of the metro area, and common
+former names are recognized (Bombay, Peking, Saigon, Kiev, Roma, München, ...).
+
+```swift
+let results = try AirportData.search("New York")   // JFK, EWR, LGA, ...
+print(results[0].airport.iata, results[0].matchType, results[0].score)
+
+try AirportData.search("LON")                      // LHR, LGW, STN, LTN, LCY, SEN
+try AirportData.search("frankfrut")                // typo-tolerant: FRA first
+try AirportData.search("paris", options: SearchOptions(
+    limit: 3,                                      // 1-100, default 10
+    scheduledOnly: true,
+    types: ["large_airport"],
+    countryCode: "FR",
+    fuzzy: true
+))
+```
+
+#### `getAirportsByCity(_:)`
+Airports serving a city (case- and accent-insensitive exact match, major airports first).
+
+```swift
+let airports = try AirportData.getAirportsByCity("sao paulo") // GRU, CGH, ...
+let bombay = try AirportData.getAirportsByCity("Bombay")      // BOM
+```
+
+#### `getAirportsByCityCode(_:)`
+All airports sharing an IATA city/metro code.
+
+```swift
+let nyc = try AirportData.getAirportsByCityCode("NYC") // JFK, EWR, LGA, ...
 ```
 
 ### Geographic Functions
 
-#### `findNearbyAirports(latitude:longitude:radiusKm:)`
+#### `findNearbyAirports(latitude:longitude:radiusKm:limit:)`
 Finds airports within a specified radius of given coordinates.
 
 ```swift
 let nearby = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100)
 // Returns airports within 100km of London, sorted by distance
+let closest3 = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100, limit: 3)
 ```
 
 #### `calculateDistance(_:_:)`
@@ -178,7 +223,7 @@ let asianAirports = try AirportData.getAirportByContinent("AS")
 // Continent codes: AS, EU, NA, SA, AF, OC, AN
 ```
 
-#### `getAirportsByType(_:)`
+#### `getAirportsByType(_:limit:)`
 Finds airports by their type.
 
 ```swift
@@ -187,6 +232,9 @@ let largeAirports = AirportData.getAirportsByType("large_airport")
 
 // Use "airport" to match all airport types
 let allAirports = AirportData.getAirportsByType("airport")
+
+// At most 5 results
+let firstFive = AirportData.getAirportsByType("large_airport", limit: 5)
 ```
 
 #### `getAirportsByTimezone(_:)`
@@ -213,14 +261,48 @@ let airports = AirportData.findAirports(AirportFilter(
 let longRunwayAirports = AirportData.findAirports(AirportFilter(
     minRunwayFt: 10000
 ))
+
+// City, metro code and FAA identifier filters
+let nycAirports = AirportData.findAirports(AirportFilter(cityCode: "NYC"))
 ```
 
 #### `getAutocompleteSuggestions(_:)`
-Provides autocomplete suggestions for search interfaces (returns max 10 results).
+Provides up to 10 autocomplete suggestions, ranked like `search` (codes, partial ICAO codes,
+cities, metro codes and names; major airports first). Queries shorter than 2 characters return `[]`.
 
 ```swift
 let suggestions = AirportData.getAutocompleteSuggestions("Lon")
-// Returns up to 10 airports matching 'Lon' in name or IATA code
+// LHR, LGW, STN, LTN, LCY, ...
+```
+
+### Time Zone & Local Time
+
+These use the airport's IANA time zone, so they follow daylight saving time.
+The examples below use this instant:
+
+```swift
+let july = ISO8601DateFormatter().date(from: "2026-07-01T12:00:00Z")!
+```
+
+#### `getUtcOffset(_:at:)`
+
+```swift
+let offset = try AirportData.getUtcOffset("JFK", at: july) // -4 (EDT); -5 in December
+```
+
+#### `getLocalTime(_:at:)`
+
+```swift
+let local = try AirportData.getLocalTime("LHR", at: july)
+// local.iso == "2026-07-01T13:00:00+01:00", local.isDst == true
+```
+
+#### `formatAirportTime(_:at:locale:dateStyle:timeStyle:format:)`
+
+```swift
+try AirportData.formatAirportTime("NRT")                         // e.g. "Nov 10, 2026 at 9:00 AM"
+try AirportData.formatAirportTime("CDG", locale: Locale(identifier: "fr_FR"), dateStyle: .none)
+try AirportData.formatAirportTime("NRT", format: "HH:mm zzz")    // custom pattern
 ```
 
 #### `getAirportLinks(_:)`
@@ -355,7 +437,7 @@ print("Distance: \(Int(distance)) km")
 ### Build an airport search interface
 
 ```swift
-let suggestions = AirportData.getAutocompleteSuggestions("New York")
+let suggestions = AirportData.getAutocompleteSuggestions("New York") // JFK, EWR, LGA, ...
 for airport in suggestions {
     print("\(airport.iata) - \(airport.airport)")
 }
