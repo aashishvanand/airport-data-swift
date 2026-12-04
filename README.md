@@ -13,7 +13,7 @@ Add the following to your `Package.swift` dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/aashishvanand/airport-data-swift.git", from: "1.0.0")
+    .package(url: "https://github.com/aashishvanand/airport-data-swift.git", from: "1.1.0")
 ]
 ```
 
