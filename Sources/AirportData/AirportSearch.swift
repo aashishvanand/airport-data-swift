@@ -230,7 +230,7 @@ final class SearchIndex: @unchecked Sendable {
         let upper = query.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let qTokens = q.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         let maxEdits = q.count >= 8 ? 2 : (q.count >= 4 ? 1 : 0)
-        let typeFilter: Set<String>? = (options.types?.isEmpty ?? true) ? nil : Set(options.types!.map { $0.lowercased() })
+        let typeFilter: Set<String>? = (options.types?.isEmpty ?? true) ? nil : Set(options.types!.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
 
         func passes(_ a: Airport) -> Bool {
             if options.scheduledOnly && !a.scheduledService { return false }
@@ -258,18 +258,39 @@ final class SearchIndex: @unchecked Sendable {
             tokenDistances[cacheKey] = d
             return d
         }
+        // Every query word must match a different name word; the edits add up and the total
+        // must stay within the query's budget ("john f kenedy" -> John F. Kennedy, but not
+        // "john john kenedy", which has one "john" too many). The cheapest assignment wins.
         func multiTokenDistance(_ nameTokens: [String]) -> Int {
-            var total = 0
+            if qTokens.count > nameTokens.count { return maxEdits + 1 }
+            var candidates: [[(d: Int, j: Int)]] = []
             for t in qTokens {
-                var best = maxEdits + 1
-                for n in nameTokens {
-                    best = Swift.min(best, tokenDistance(t, n))
-                    if best == 0 { break }
-                }
-                total += best
-                if total > maxEdits { return maxEdits + 1 }
+                let options = nameTokens.indices
+                    .map { j in (d: tokenDistance(t, nameTokens[j]), j: j) }
+                    .filter { $0.d <= maxEdits }
+                    .sorted { $0.d != $1.d ? $0.d < $1.d : $0.j < $1.j }
+                if options.isEmpty { return maxEdits + 1 }
+                candidates.append(options)
             }
-            return total
+            // Words with the fewest options first, so dead ends are found early.
+            let order = candidates.indices.sorted {
+                candidates[$0].count != candidates[$1].count ? candidates[$0].count < candidates[$1].count : $0 < $1
+            }
+            var best = maxEdits + 1
+            var used = [Bool](repeating: false, count: nameTokens.count)
+            func assign(_ pos: Int, _ total: Int) {
+                if total >= best { return }
+                if pos == order.count { best = total; return }
+                for option in candidates[order[pos]] {
+                    if total + option.d >= best { break }
+                    if used[option.j] { continue }
+                    used[option.j] = true
+                    assign(pos + 1, total + option.d)
+                    used[option.j] = false
+                }
+            }
+            assign(0, 0)
+            return best
         }
 
         for (i, a) in airports.enumerated() {
@@ -294,7 +315,8 @@ final class SearchIndex: @unchecked Sendable {
                 score = 7000; matchType = .city
             } else if key.name.hasPrefix(q) {
                 score = 6500; matchType = .name
-            } else if qTokens.allSatisfy({ t in key.nameTokens.contains { $0.hasPrefix(t) } }) {
+            } else if qTokens.allSatisfy({ t in key.nameTokens.contains { $0.hasPrefix(t) } })
+                && (qTokens.count == 1 || prefixesDistinctWords(qTokens, key.nameTokens)) {
                 score = 5000; matchType = .name
             } else if key.name.contains(q) {
                 score = 4000; matchType = .name
@@ -307,11 +329,11 @@ final class SearchIndex: @unchecked Sendable {
             } else if options.fuzzy && maxEdits > 0 {
                 var best = maxEdits + 1
                 if hasCity { best = Self.boundedEditDistance(qBytes, Array(key.city.utf8), maxEdits) }
-                if best > maxEdits {
+                if best > 0 {
                     if qTokens.count == 1 {
                         for token in key.nameTokens {
                             best = Swift.min(best, Self.boundedEditDistance(qBytes, Array(token.utf8), maxEdits))
-                            if best == 1 { break }
+                            if best <= 1 { break }
                         }
                     } else {
                         best = Swift.min(best, multiTokenDistance(key.nameTokens))
@@ -352,38 +374,40 @@ final class SearchIndex: @unchecked Sendable {
     }
 }
 
-/// Retired IANA zone names and their current names. Some time zone databases (for
-/// example minimal Linux images) leave out the backward-compatible aliases.
-let legacyTimeZones: [String: String] = [
-    "America/Godthab": "America/Nuuk",
-    "America/Pangnirtung": "America/Iqaluit",
-    "America/Rainy_River": "America/Winnipeg",
-    "America/Thunder_Bay": "America/Toronto",
-    "America/Nipigon": "America/Toronto",
-    "America/Yellowknife": "America/Edmonton",
-    "America/Montreal": "America/Toronto",
-    "America/Santa_Isabel": "America/Tijuana",
-    "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
-    "America/Indianapolis": "America/Indiana/Indianapolis",
-    "Europe/Kiev": "Europe/Kyiv",
-    "Europe/Uzhgorod": "Europe/Kyiv",
-    "Europe/Zaporozhye": "Europe/Kyiv",
-    "Asia/Calcutta": "Asia/Kolkata",
-    "Asia/Katmandu": "Asia/Kathmandu",
-    "Asia/Rangoon": "Asia/Yangon",
-    "Asia/Saigon": "Asia/Ho_Chi_Minh",
-    "Asia/Dacca": "Asia/Dhaka",
-    "Asia/Thimbu": "Asia/Thimphu",
-    "Asia/Ulan_Bator": "Asia/Ulaanbaatar",
-    "Asia/Choibalsan": "Asia/Ulaanbaatar",
-    "Asia/Chongqing": "Asia/Shanghai",
-    "Asia/Harbin": "Asia/Shanghai",
-    "Asia/Kashgar": "Asia/Urumqi",
-    "Atlantic/Faeroe": "Atlantic/Faroe",
-    "Australia/Currie": "Australia/Hobart",
-    "Pacific/Enderbury": "Pacific/Kanton",
-    "Pacific/Johnston": "Pacific/Honolulu",
-    "Pacific/Ponape": "Pacific/Pohnpei",
-    "Pacific/Truk": "Pacific/Chuuk",
-    "Africa/Asmera": "Africa/Asmara",
-]
+/// Whether each query word starts a different name word ("john john" needs two "john"s).
+/// A small bipartite match: a word takes a free name word, or moves its owner elsewhere.
+func prefixesDistinctWords(_ qTokens: [String], _ nameTokens: [String]) -> Bool {
+    if qTokens.count > nameTokens.count { return false }
+    var owner = [Int?](repeating: nil, count: nameTokens.count) // name word -> query word
+    func place(_ qi: Int, _ seen: inout [Bool]) -> Bool {
+        for ni in nameTokens.indices where !seen[ni] && nameTokens[ni].hasPrefix(qTokens[qi]) {
+            seen[ni] = true
+            if let other = owner[ni], !place(other, &seen) { continue }
+            owner[ni] = qi
+            return true
+        }
+        return false
+    }
+    for qi in qTokens.indices {
+        var seen = [Bool](repeating: false, count: nameTokens.count)
+        if !place(qi, &seen) { return false }
+    }
+    return true
+}
+
+/// One key per location: the current name for a retired spelling (Europe/Kiev -> Europe/Kyiv).
+func tzKey(_ name: String) -> String { tzRenames[name] ?? name }
+
+private let tzRetiredNames: [String: [String]] = Dictionary(grouping: tzRenames.keys.sorted(), by: { tzRenames[$0]! })
+
+/// Names to try for a stored zone, best first: the current name, its retired spellings, the
+/// stored name, then the zone each of those links to in 'backward'. On Linux, Foundation
+/// reads the system zoneinfo, which may lack legacy names such as America/Yellowknife
+/// (Ubuntu 24.04 without tzdata-legacy); the link target loads instead.
+func zoneCandidates(_ name: String) -> [String] {
+    let current = tzKey(name)
+    var names = [current] + (tzRetiredNames[current] ?? []) + [name]
+    names += names.compactMap { tzBackwardLinks[$0] }
+    var seen = Set<String>()
+    return names.filter { seen.insert($0).inserted }
+}

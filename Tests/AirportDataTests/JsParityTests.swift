@@ -59,6 +59,11 @@ final class JsParityTests: XCTestCase {
             try search("london", SearchOptions(types: ["large_airport"], countryCode: "gb")),
             ["LHR", "LGW", "STN", "LTN", "LCY"]
         )
+        // Validation accepts padded types, so the filter must too.
+        XCTAssertEqual(
+            try search("london", SearchOptions(types: [" LARGE_AIRPORT "], countryCode: "gb")),
+            ["LHR", "LGW", "STN", "LTN", "LCY"]
+        )
         XCTAssertEqual(try search("frankfrut", SearchOptions(fuzzy: false)), [])
 
         XCTAssertThrowsError(try AirportData.search("!!"))
@@ -152,7 +157,8 @@ final class JsParityTests: XCTestCase {
             ("LHR", "2026-07-01T12:00:00Z", "Europe/London", "2026-07-01T13:00:00+01:00", 1, true),
             ("KJFK", "2026-11-10T12:00:00Z", "America/New_York", "2026-11-10T07:00:00-05:00", -5, false),
             ("SYD", "2026-01-15T00:00:00Z", "Australia/Sydney", "2026-01-15T11:00:00+11:00", 11, true),
-            ("CMN", "2026-03-01T12:00:00Z", "Africa/Casablanca", "2026-03-01T12:00:00+00:00", 0, true),
+            // Morocco's Ramadan shift is a negative DST.
+            ("CMN", "2025-03-15T12:00:00Z", "Africa/Casablanca", "2025-03-15T12:00:00+00:00", 0, true),
         ]
         for (code, at, tz, iso, offset, dst) in cases {
             let t = try AirportData.getLocalTime(code, at: instant(at))
@@ -187,14 +193,69 @@ final class JsParityTests: XCTestCase {
         }
         XCTAssertFalse(try search("Kenedy zzzzzz", SearchOptions()).contains("JFK"))
         XCTAssertEqual(try search("John F Kenedy", SearchOptions(fuzzy: false)), [])
+        // A name match closer than the city match decides the score: "sa josee" is
+        // 2 edits from the city "San Jose" but 1 from the name words "San" + "Jose".
+        XCTAssertEqual(try search("sa josee").first, "SJC")
     }
 
-    func testCurrentTimeZoneNames() throws {
-        let retired = Set(legacyTimeZones.keys)
-        XCTAssertEqual(AirportData.findAirports(AirportFilter()).filter { retired.contains($0.time) }.map(code), [])
+    func testSearchNeedsADistinctNameWordPerQueryWord() throws {
+        // JFK's name has one "john": a second one must not reuse it, typo or not.
+        for q in ["john john kenedy", "john john kennedy"] {
+            XCTAssertFalse(try search(q, SearchOptions(limit: 50)).contains("JFK"), q)
+        }
+        XCTAssertEqual(try search("john kennedy").first, "JFK")
+        XCTAssertEqual(try search("kenedy john").first, "JFK")
+    }
+
+    func testTimeZoneNames() throws {
+        // Retired spellings of the same location are renamed in the data...
+        XCTAssertEqual(AirportData.findAirports(AirportFilter()).filter { tzRenames[$0.time] != nil }.map(code), [])
         let goh = try AirportData.getLocalTime("GOH", at: instant("2026-07-01T12:00:00Z"))
         XCTAssertEqual(goh.timeZone, "America/Nuuk")
         XCTAssertEqual(goh.iso, "2026-07-01T11:00:00-01:00")
         XCTAssertEqual(try AirportData.getLocalTime("KBP", at: instant("2026-07-01T12:00:00Z")).timeZone, "Europe/Kyiv")
+        // ...but a zone IANA merged into another is still the airport's own zone.
+        let yzf = try AirportData.getLocalTime("YZF", at: instant("2026-01-15T12:00:00Z"))
+        XCTAssertEqual(yzf.timeZone, "America/Yellowknife")
+        XCTAssertEqual(yzf.utcOffset, -7)
+        XCTAssertEqual(try AirportData.getAirportByIata("YQT").first?.time, "America/Thunder_Bay")
+        XCTAssertTrue(codes(try AirportData.getAirportsByTimezone("America/Yellowknife")).contains("YZF"))
+    }
+
+    func testAirportsByRetiredTimeZone() throws {
+        for (retired, current, member) in [("Europe/Kiev", "Europe/Kyiv", "KBP"), (" America/Godthab ", "America/Nuuk", "GOH")] {
+            let want = codes(try AirportData.getAirportsByTimezone(current))
+            XCTAssertTrue(want.contains(member))
+            XCTAssertEqual(codes(try AirportData.getAirportsByTimezone(retired)), want)
+        }
+    }
+
+    func testPermanentOffsetChangeIsNotDst() throws {
+        let cases: [(String, String, Bool)] = [
+            // Moscow: summer time until 2010, permanent UTC+4 from March 2011, UTC+3 from October 2014.
+            ("SVO", "2010-07-01T12:00:00Z", true),
+            ("SVO", "2011-06-01T12:00:00Z", false),
+            ("SVO", "2014-12-01T12:00:00Z", false),
+            // Turkey: summer time in July 2016, made permanent in September 2016.
+            ("IST", "2016-07-01T12:00:00Z", true),
+            ("IST", "2016-11-01T12:00:00Z", false),
+            // Morocco: back to UTC+1 after Ramadan 2026, so its UTC+0 is DST even where tzdb 2026f
+            // makes UTC+0 permanent from October; after October it is the standard.
+            ("CMN", "2026-03-15T12:00:00Z", true),
+            ("CMN", "2026-12-01T12:00:00Z", false),
+            // Seasonal zones are unchanged, in both hemispheres.
+            ("DUB", "2026-07-01T12:00:00Z", true),
+            ("DUB", "2026-01-15T12:00:00Z", false),
+            ("SYD", "2026-01-15T12:00:00Z", true),
+            ("SYD", "2026-07-01T12:00:00Z", false),
+        ]
+        for (code, at, want) in cases {
+            XCTAssertEqual(try AirportData.getLocalTime(code, at: instant(at)).isDst, want, "\(code) \(at)")
+        }
+    }
+
+    func testZoneCandidates() {
+        XCTAssertEqual(zoneCandidates("Europe/Kyiv"), ["Europe/Kyiv", "Europe/Kiev"])
+        XCTAssertEqual(zoneCandidates("America/Yellowknife"), ["America/Yellowknife", "America/Edmonton"])
     }
 }

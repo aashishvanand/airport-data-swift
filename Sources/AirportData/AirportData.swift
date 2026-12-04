@@ -261,11 +261,13 @@ public enum AirportData {
     }
 
     /// Finds all airports within a specific timezone.
-    /// - Parameter timezone: Timezone identifier (e.g. "Europe/London").
+    /// - Parameter timezone: Timezone identifier (e.g. "Europe/London"). A retired spelling
+    ///   finds the airports under its current name: "Europe/Kiev" finds those in "Europe/Kyiv".
     /// - Returns: An array of airports in the timezone.
     /// - Throws: `AirportDataError.noDataFound` if no airports found.
     public static func getAirportsByTimezone(_ timezone: String) throws -> [Airport] {
-        let results = store.airports.filter { $0.time == timezone }
+        let key = tzKey(timezone.trimmingCharacters(in: .whitespaces))
+        let results = store.airports.filter { tzKey($0.time) == key }
         guard !results.isEmpty else {
             throw AirportDataError.noDataFound("No data found for timezone: \(timezone)")
         }
@@ -500,12 +502,53 @@ public enum AirportData {
 
     // MARK: - Time Zone & Local Time
 
-    private static func timeZone(forAirport code: String) throws -> TimeZone {
+    /// The airport's stored zone name and a `TimeZone` for it.
+    private static func namedTimeZone(forAirport code: String) throws -> (name: String, zone: TimeZone) {
         let airport = try resolveAirport(code)
-        guard let zone = TimeZone(identifier: legacyTimeZones[airport.time] ?? airport.time) else {
-            throw AirportDataError.invalidInput("Unknown time zone '\(airport.time)' for airport \(code)")
+        for name in zoneCandidates(airport.time) {
+            if let zone = TimeZone(identifier: name) { return (airport.time, zone) }
         }
-        return zone
+        throw AirportDataError.invalidInput("Unknown time zone '\(airport.time)' for airport \(code)")
+    }
+
+    private static func timeZone(forAirport code: String) throws -> TimeZone {
+        try namedTimeZone(forAirport: code).zone
+    }
+
+    /// Whether `date` is shifted from its zone's standard offset.
+    ///
+    /// The standard offset is the lower of the January/July offsets, which works in both
+    /// hemispheres and counts a temporary backward shift (Morocco's Ramadan change, a
+    /// negative DST) as DST.
+    ///
+    /// A permanent change of the standard offset is not DST. When the new offset holds from
+    /// the instant through all of the next year (checked on the 1st and 15th of each
+    /// remaining month, which a temporary shift such as Morocco's Ramadan change fails): a
+    /// backward change is the new standard (Moscow, October 2014; Morocco, October 2026); a
+    /// forward one asks the zone's DST flag, which tells a DST period later made permanent
+    /// (Turkey, summer 2016) from a new standard (Turkey after September 2016). The flag is
+    /// only read for forward shifts because zones with negative DST set it differently
+    /// depending on how the tz database was compiled.
+    /// Same rule as airport-data-js and airport-data-python.
+    private static func isDaylightSaving(_ zone: TimeZone, at date: Date, year: Int, offset: Int) -> Bool {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        func offsetAt(_ y: Int, _ month: Int, _ day: Int = 1) -> Int? {
+            utc.date(from: DateComponents(year: y, month: month, day: day)).map { zone.secondsFromGMT(for: $0) }
+        }
+        guard let jan = offsetAt(year, 1), let jul = offsetAt(year, 7) else { return false }
+        let standard = min(jan, jul)
+        if offset == standard { return false }
+        if year < 9999, offsetAt(year + 1, 1) == offset, offsetAt(year + 1, 7) == offset {
+            let holds = (1...12).allSatisfy { month in
+                [1, 15].allSatisfy { day in
+                    guard let d = utc.date(from: DateComponents(year: year, month: month, day: day)), d > date else { return true }
+                    return zone.secondsFromGMT(for: d) == offset
+                }
+            }
+            if holds { return offset > standard && zone.isDaylightSavingTime(for: date) }
+        }
+        return true
     }
 
     /// Gets an airport's real UTC offset at a given moment, accounting for daylight saving time.
@@ -532,36 +575,25 @@ public enum AirportData {
     /// - Returns: Local time details.
     /// - Throws: `AirportDataError.noDataFound` if the airport is not found.
     public static func getLocalTime(_ code: String, at date: Date = Date()) throws -> AirportLocalTime {
-        let zone = try timeZone(forAirport: code)
+        let (zoneName, zone) = try namedTimeZone(forAirport: code)
         let offset = zone.secondsFromGMT(for: date)
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
 
-        // The standard offset is the lower of the January/July offsets (works in both
-        // hemispheres). When they agree, any other offset is a temporary shift such as
-        // Morocco's Ramadan change, which is a negative DST.
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        func offsetAt(month: Int) -> Int {
-            let instant = utc.date(from: DateComponents(year: parts.year, month: month, day: 1))!
-            return zone.secondsFromGMT(for: instant)
-        }
-        let standard = min(offsetAt(month: 1), offsetAt(month: 7))
-
         let minutes = abs(offset) / 60
         let offsetString = String(format: "%@%02d:%02d", offset < 0 ? "-" : "+", minutes / 60, minutes % 60)
         let dateString = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
         let timeString = String(format: "%02d:%02d:%02d", parts.hour!, parts.minute!, parts.second!)
         return AirportLocalTime(
-            timeZone: zone.identifier,
+            timeZone: zoneName,
             iso: "\(dateString)T\(timeString)\(offsetString)",
             date: dateString,
             time: timeString,
             utcOffset: Double(offset) / 3600,
             utcOffsetString: offsetString,
-            isDst: offset != standard
+            isDst: isDaylightSaving(zone, at: date, year: parts.year!, offset: offset)
         )
     }
 
