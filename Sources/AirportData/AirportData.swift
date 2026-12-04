@@ -578,9 +578,15 @@ public enum AirportData {
         let (zoneName, zone) = try namedTimeZone(forAirport: code)
         let offset = zone.secondsFromGMT(for: date)
 
+        // Wall-clock time from the same offset, read in UTC. Calendar(timeZone: zone) can use
+        // different tz data than secondsFromGMT (Swift 5.10 on Linux pairs an old bundled ICU
+        // with the system zoneinfo), which made the time and the offset disagree for Nuuk.
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let parts = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second],
+            from: date.addingTimeInterval(TimeInterval(offset))
+        )
 
         let minutes = abs(offset) / 60
         let offsetString = String(format: "%@%02d:%02d", offset < 0 ? "-" : "+", minutes / 60, minutes % 60)
