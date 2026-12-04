@@ -27,7 +27,7 @@ Brings the library in line with airport-data-js 4.1.0, 4.1.1 and the fixes after
 ### 🐛 Fixes
 
 - **Dataset synced with airport-data-js**: duplicate airports merged, HBE is now ALY (Alexandria), continent, coordinate and city corrections, HTTPS links.
-- **Elevations corrected for about 9,600 airports**, from OurAirports where a record with the airport's code lies within 10 km (Key West EYW had 19,371 ft; it is 3). Six airports where OurAirports is wrong too are overridden: DYG 712 ft, MIG 1,703 ft, HXD 9,380 ft, CQW 5,730 ft, HTT 9,662 ft and PZI 6,483 ft. No airport is above 14,600 ft.
+- **Elevations corrected for about 9,600 airports**, from OurAirports where a record with the airport's code lies within 10 km (Key West EYW had 19,371 ft; it is 3). Seven airports where OurAirports is wrong too are overridden: DYG 712 ft, MIG 1,703 ft, HXD 9,380 ft, CQW 5,730 ft, HTT 9,662 ft, PZI 6,483 ft and CML 780 ft. No airport is above 14,600 ft.
 - **Fuzzy search matches typos in multi-word names**: `John F Kenedy` and `Charles de Gaule` now find JFK and CDG. Every query word must match a different word of the name, as a prefix or within its own typo budget (1 edit from 4 letters, 2 from 8), so `john john kenedy` does not match JFK.
 - **A closer name match decides the fuzzy score**: `sa josee` ranks San Jose SJC first.
 - **Time zones**: `America/Godthab` (56 airports) is now `America/Nuuk` and `Europe/Kiev` (3) `Europe/Kyiv`. Zones IANA merged into others, such as `America/Yellowknife`, keep their own name. `getAirportsByTimezone` also accepts the retired spellings, ignores surrounding whitespace and rejects a blank name. Zones load even where the system lacks the old names.
