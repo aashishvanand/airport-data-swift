@@ -275,6 +275,14 @@ let suggestions = AirportData.getAutocompleteSuggestions("Lon")
 // LHR, LGW, STN, LTN, LCY, ...
 ```
 
+#### `getAirportLinks(_:)`
+Gets external links for an airport using IATA or ICAO code.
+
+```swift
+let links = try AirportData.getAirportLinks("SIN")
+// Returns AirportLinks with website, wikipedia, flightradar24, radarbox, flightaware
+```
+
 ### Time Zone & Local Time
 
 These use the airport's IANA time zone, so they follow daylight saving time.
@@ -303,14 +311,6 @@ let local = try AirportData.getLocalTime("LHR", at: july)
 try AirportData.formatAirportTime("NRT")                         // e.g. "Nov 10, 2026 at 9:00 AM"
 try AirportData.formatAirportTime("CDG", locale: Locale(identifier: "fr_FR"), dateStyle: .none)
 try AirportData.formatAirportTime("NRT", format: "HH:mm zzz")    // custom pattern
-```
-
-#### `getAirportLinks(_:)`
-Gets external links for an airport using IATA or ICAO code.
-
-```swift
-let links = try AirportData.getAirportLinks("SIN")
-// Returns AirportLinks with website, wikipedia, flightradar24, radarbox, flightaware
 ```
 
 ### Statistical & Analytical Functions

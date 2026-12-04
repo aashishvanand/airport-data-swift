@@ -39,7 +39,8 @@ EOF
 ```
 
 If a field gains a new type (`NoneType`, `str` in a numeric field, and so on), check that the decoder below handles it
-and add a test for it. Also read the top of `../airport-data-js/CHANGELOG.md` for data fixes and breaking type changes.
+and add a test for it. Also read the top of the upstream changelog for data fixes and breaking type changes:
+`git -C ../airport-data-js show origin/main:CHANGELOG.md | head -80`.
 
 Decoder: `AirportDataStore` loads the bundled resource with `JSONSerialization` and reads numbers with `as? NSNumber`,
 so `null` becomes `nil`.
@@ -59,7 +60,10 @@ There are no package dependencies. Check `.github/workflows/*.yml` action versio
 
 ## 5. Bump the version (patch for data-only updates)
 
-There's no version file. The version comes from the commit message on `release` (see step 8).
+Add a `CHANGELOG.md` entry for the new version, listing the upstream data fixes.
+
+There's no version file. The version comes from the merge commit's subject on `release` (see step 8).
+Update the `from:` version in the README's install snippet.
 Check the existing tags with `git ls-remote --tags origin`. They have no `v` prefix, for example `1.0.1`.
 
 ## 6. Verify locally (same checks as CI)
@@ -72,24 +76,33 @@ swift test
 If a test fails, confirm the failure comes from a real data change (new airport count, corrected
 coordinates, and so on) before you update the expected value.
 
-## 7. Commit and push main, then wait for CI
+## 7. Open a pull request into main, then wait for CI
 
-Stage explicit paths only. Never use `git add .`, because there are untracked local files.
+Never push to `main` or `release` directly. Stage explicit paths only, and never use `git add .`, because there are
+untracked local files. Also add any source or test file you changed (for example `Tests/AirportDataTests/AirportDataTests.swift`).
 
 ```bash
-git add data/airports.json Sources/AirportData/Resources/airports.json
+git checkout -b data/sync-X.Y.Z
+git add CHANGELOG.md data/airports.json Sources/AirportData/Resources/airports.json
 git commit -m "feat: sync airport data with airport-data-js and bump version to X.Y.Z"
-git push origin main
-gh run list --branch main --limit 1        # then: gh run watch <id> --exit-status
+git push -u origin HEAD
+gh pr create --base main --fill
+gh pr checks --watch
 ```
+Merge the pull request once CI is green and the CodeRabbit review is addressed.
 
 ## 8. Release (only after CI on main is green; publishing is irreversible)
 
-The workflow reads `X.Y.Z` from the latest commit message on `release`, then tags it and creates a GitHub Release:
+Open a pull request from `main` into `release`:
 ```bash
-git checkout release && git pull --ff-only && git merge --ff-only main
-git commit --allow-empty -m "Release X.Y.Z"
-git push origin release
-git checkout main
+gh pr create --base release --head main --title "Release X.Y.Z" --body "<summary from CHANGELOG.md>"
 ```
-If `git pull` complains that there's no tracking information, run `git branch --set-upstream-to=origin/release release` first.
+`release` holds merge commits that are not on `main`, so don't fast-forward it; always merge through a pull request.
+They need no merging back into `main`.
+
+The workflow reads `X.Y.Z` from the subject of the latest commit on `release`, then tags it and creates a GitHub Release.
+GitHub's default merge subject ("Merge pull request #N ...") has no version, so set it when merging:
+```bash
+gh pr merge <number> --merge --subject "Release X.Y.Z"
+```
+Check the result with `git ls-remote --tags origin`.
