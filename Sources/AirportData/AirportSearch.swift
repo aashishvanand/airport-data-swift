@@ -100,7 +100,7 @@ let cityAliases: [String: [String]] = [
     "delhi": ["DEL"], "goa": ["GOI", "GOX"], "athens": ["ATH"], "brussels": ["BRU"],
     "taipei": ["TPE"], "nagoya": ["NGO"], "macau": ["MFM"], "macao": ["MFM"],
     "florence": ["FLR"], "venice": ["VCE"], "naples": ["NAP"], "cologne": ["CGN"],
-    "saint petersburg": ["LED"], "st petersburg": ["LED"], "rio": ["RIO"],
+    "saint petersburg": ["LED"], "st petersburg": ["LED"], "rio": ["RIO"], "izmir": ["IZM"],
     // Local names where the data uses the English name
     "roma": ["ROM"], "milano": ["MIL"], "moskva": ["MOW"], "wien": ["VIE"],
     "praha": ["PRG"], "lisboa": ["LIS"], "geneve": ["GVA"], "bruxelles": ["BRU"],

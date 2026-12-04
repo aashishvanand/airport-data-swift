@@ -258,4 +258,20 @@ final class JsParityTests: XCTestCase {
         XCTAssertEqual(zoneCandidates("Europe/Kyiv"), ["Europe/Kyiv", "Europe/Kiev"])
         XCTAssertEqual(zoneCandidates("America/Yellowknife"), ["America/Yellowknife", "America/Edmonton"])
     }
+
+    func testReviewDataFixes() throws {
+        XCTAssertEqual(codes(try AirportData.getAirportsByCity("Izmir")).sorted(), ["ADB", "IGL"])
+        let cases: [(String, Int, String)] = [
+            ("CQW", 5730, "Wulong"), // OurAirports has metres: 1747
+            ("HTT", 9662, "Mengnai"),
+            ("PZI", 6483, "Panzhihua (Renhe)"),
+            ("CXR", 40, "Nha Trang"),
+            ("ENU", 466, "Enugu"),
+        ]
+        for (iata, elevation, city) in cases {
+            let a = try XCTUnwrap(AirportData.getAirportByIata(iata).first)
+            XCTAssertEqual(a.elevationFt, elevation, iata)
+            XCTAssertEqual(a.city, city, iata)
+        }
+    }
 }

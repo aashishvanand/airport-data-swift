@@ -43,13 +43,13 @@ public enum AirportData {
 
     /// Searches for airports by name. Partial, case- and accent-insensitive matching
     /// ("Zurich" matches "Zürich"). For city-aware, ranked results use ``search(_:options:)``.
-    /// - Parameter query: The search query (at least 2 letters or digits).
+    /// - Parameter query: The search query (at least 2 Latin letters or digits).
     /// - Returns: An array of airports whose names contain the query string.
-    /// - Throws: `AirportDataError.invalidInput` if the query has fewer than 2 letters or digits.
+    /// - Throws: `AirportDataError.invalidInput` if the query has fewer than 2 Latin letters or digits.
     public static func searchByName(_ query: String) throws -> [Airport] {
         let normalized = TextNormalizer.normalize(query)
         guard normalized.count >= 2 else {
-            throw AirportDataError.invalidInput("Search query must contain at least 2 letters or digits")
+            throw AirportDataError.invalidInput("Search query must contain at least 2 Latin letters or digits")
         }
         let index = store.searchIndex
         return index.airports.indices
@@ -71,7 +71,7 @@ public enum AirportData {
     /// try AirportData.search("paris", options: SearchOptions(limit: 3, scheduledOnly: true))
     /// ```
     /// - Parameters:
-    ///   - query: Search text (at most 100 characters, with at least 2 letters or digits).
+    ///   - query: Search text (at most 100 characters, with at least 2 Latin letters or digits).
     ///   - options: Limit and filters.
     /// - Returns: Ranked results, each with a score and match type.
     /// - Throws: `AirportDataError.invalidInput` if the query or options are invalid.
@@ -80,7 +80,7 @@ public enum AirportData {
             throw AirportDataError.invalidInput("Search query must not exceed 100 characters")
         }
         guard TextNormalizer.normalize(query).count >= 2 else {
-            throw AirportDataError.invalidInput("Search query must contain at least 2 letters or digits")
+            throw AirportDataError.invalidInput("Search query must contain at least 2 Latin letters or digits")
         }
         guard (1...100).contains(options.limit) else {
             throw AirportDataError.invalidInput("Invalid limit. Must be between 1 and 100")

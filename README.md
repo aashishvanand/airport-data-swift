@@ -127,7 +127,7 @@ let airports = try AirportData.getAirportByIcao("EGLL")
 ```
 
 #### `searchByName(_:)`
-Searches for airports by name (case- and accent-insensitive, at least 2 letters or digits).
+Searches for airports by name (case- and accent-insensitive, at least 2 Latin letters or digits).
 
 ```swift
 let airports = try AirportData.searchByName("Heathrow")
@@ -278,6 +278,11 @@ let suggestions = AirportData.getAutocompleteSuggestions("Lon")
 ### Time Zone & Local Time
 
 These use the airport's IANA time zone, so they follow daylight saving time.
+The examples below use this instant:
+
+```swift
+let july = ISO8601DateFormatter().date(from: "2026-07-01T12:00:00Z")!
+```
 
 #### `getUtcOffset(_:at:)`
 
