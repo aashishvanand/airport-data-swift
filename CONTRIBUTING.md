@@ -62,9 +62,11 @@ Contributions, issues, and feature requests are welcome! Feel free to check the 
 
 Every push to `main` and every pull request runs CI automatically, which:
 
-- Builds the package on Linux (Ubuntu)
-- Runs the full test suite
-- Tests against Swift 5.10, 6.0, 6.1, and 6.2, one after the other in a single job
+- Builds the package and runs the full test suite on Linux with Swift 5.9, 5.10, 6.0, 6.1, and 6.2, one after the other in a single job
+- Tests on macOS and builds for the iOS Simulator
+- Builds in Swift 6 language mode, which checks concurrency strictly
+- Checks the formatting; run `swift format -i -r Sources Tests Package.swift` before you commit
+- Validates `data/airports.json` and checks that the bundled resource was generated from it
 
 All CI checks must pass before a PR can be merged.
 
@@ -76,17 +78,11 @@ Releases are automated via the `release` branch. Only maintainers should perform
 
 1. Ensure `main` is in a releasable state with all CI checks passing.
 
-2. Merge `main` into the `release` branch with a commit message containing the version:
-   ```bash
-   git checkout release
-   git merge main
-   git commit --allow-empty -m "Release X.Y.Z"
-   git push origin release
-   ```
+2. In a pull request to `main`, set the new version in `VERSION` and in the README's install snippet, and give it an entry in `CHANGELOG.md`.
 
-   Replace `X.Y.Z` with the new semantic version (e.g. `1.1.0`).
+3. Open a pull request from `main` into `release` and merge it with a merge commit.
 
-3. The release workflow will automatically:
+4. The release workflow will automatically:
    - Run the full test suite across all Swift versions
    - Create and push a git tag (`X.Y.Z`)
    - Create a GitHub Release with auto-generated release notes
@@ -99,7 +95,7 @@ This project follows [Semantic Versioning](https://semver.org/):
 - **MINOR** (`0.X.0`) — New features, backwards compatible
 - **PATCH** (`0.0.X`) — Bug fixes, backwards compatible
 
-The version is extracted from the commit message on the `release` branch. The commit message **must** contain a version in `X.Y.Z` format (e.g. `Release 1.2.3`).
+The release workflow reads the version from the `VERSION` file and stops if that tag already exists or `CHANGELOG.md` has no entry for it.
 
 ## Code Guidelines
 
