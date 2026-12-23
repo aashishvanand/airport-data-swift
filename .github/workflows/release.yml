@@ -5,37 +5,21 @@ on:
     branches: [ "release" ]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        swift-version: ['5.10', '6.0', '6.1', '6.2']
-
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v7
-
-    - name: Setup Swift ${{ matrix.swift-version }}
-      uses: swift-actions/setup-swift@v3
-      with:
-        swift-version: ${{ matrix.swift-version }}
-
-    - name: Build
-      run: swift build -v
-
-    - name: Run tests
-      run: swift test -v
+    uses: ./.github/workflows/ci.yml
 
   release:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
 
@@ -64,7 +48,7 @@ jobs:
         git push origin "${{ steps.version.outputs.version }}"
 
     - name: Create GitHub Release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
       with:
         tag_name: ${{ steps.version.outputs.version }}
         name: ${{ steps.version.outputs.version }}
