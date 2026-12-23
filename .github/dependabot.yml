@@ -14,3 +14,9 @@ updates:
     open-pull-requests-limit: 3
     commit-message: {prefix: "chore(deps)"}
     groups: {github-actions: {patterns: ["*"]}}
+    ignore:
+      # The only v3 release is a beta that fails GPG verification on Linux:
+      # https://github.com/swift-actions/setup-swift/issues/798
+      # Remove this once a stable v3 is out.
+      - dependency-name: "swift-actions/setup-swift"
+        update-types: ["version-update:semver-major"]
