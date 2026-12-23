@@ -32,10 +32,11 @@ public enum AirportData {
     }
 
     private static func isCode(_ code: String, length: Int, digits: Bool) -> Bool {
-        code.utf8.count == length && code.utf8.allSatisfy {
-            (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0)
-                || (digits && (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0))
-        }
+        code.utf8.count == length
+            && code.utf8.allSatisfy {
+                (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0)
+                    || (digits && (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0))
+            }
     }
 
     // MARK: - Core Search Functions
@@ -109,7 +110,8 @@ public enum AirportData {
     ///   - options: Limit and filters.
     /// - Returns: Ranked results, each with a score and match type.
     /// - Throws: `AirportDataError.invalidInput` if the query or options are invalid.
-    public static func search(_ query: String, options: SearchOptions = SearchOptions()) throws -> [AirportSearchResult] {
+    public static func search(_ query: String, options: SearchOptions = SearchOptions()) throws -> [AirportSearchResult]
+    {
         guard query.unicodeScalars.count <= 100 else {
             throw AirportDataError.invalidInput("Search query must not exceed 100 characters")
         }
@@ -120,13 +122,15 @@ public enum AirportData {
             throw AirportDataError.invalidInput("Invalid limit. Must be between 1 and 100")
         }
         if let types = options.types,
-           types.isEmpty || types.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            types.isEmpty || types.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        {
             throw AirportDataError.invalidInput("Invalid types. Expected a non-empty array of airport type strings")
         }
         var countryCode: String?
         if let cc = options.countryCode?.trimmingCharacters(in: .whitespacesAndNewlines) {
             guard cc.count == 2, cc.allSatisfy({ $0.isASCII && $0.isLetter }) else {
-                throw AirportDataError.invalidInput("Invalid countryCode. Expected a 2-letter country code, e.g. \"GB\"")
+                throw AirportDataError.invalidInput(
+                    "Invalid countryCode. Expected a 2-letter country code, e.g. \"GB\"")
             }
             countryCode = cc.uppercased()
         }
@@ -192,7 +196,8 @@ public enum AirportData {
         let cosLatitude = cos(degreesToRadians(latitude))
         let sinDelta = sin(degreesToRadians(latitudeDelta))
         // Half the circle's width in degrees of longitude. A circle around a pole covers all of them.
-        let longitudeDelta = latitudeDelta < 90 && sinDelta < cosLatitude
+        let longitudeDelta =
+            latitudeDelta < 90 && sinDelta < cosLatitude
             ? asin(sinDelta / cosLatitude) * 180 / .pi : 360
 
         var found: [(row: Int, distance: Double)] = []
@@ -285,11 +290,13 @@ public enum AirportData {
         longitude: Double,
         filter: NearestAirportFilter
     ) -> AirportWithDistance? {
-        findNearestAirport(latitude: latitude, longitude: longitude, filter: AirportFilter(
-            countryCode: filter.countryCode,
-            type: filter.type,
-            hasScheduledService: filter.hasScheduledService
-        ))
+        findNearestAirport(
+            latitude: latitude, longitude: longitude,
+            filter: AirportFilter(
+                countryCode: filter.countryCode,
+                type: filter.type,
+                hasScheduledService: filter.hasScheduledService
+            ))
     }
 
     // MARK: - Filtering Functions
@@ -665,7 +672,9 @@ public enum AirportData {
         if year < 9999, offsetAt(year + 1, 1) == offset, offsetAt(year + 1, 7) == offset {
             let holds = (1...12).allSatisfy { month in
                 [1, 15].allSatisfy { day in
-                    guard let d = utc.date(from: DateComponents(year: year, month: month, day: day)), d > date else { return true }
+                    guard let d = utc.date(from: DateComponents(year: year, month: month, day: day)), d > date else {
+                        return true
+                    }
                     return zone.secondsFromGMT(for: d) == offset
                 }
             }
@@ -776,9 +785,9 @@ public enum AirportData {
         let dLat = degreesToRadians(lat2 - lat1)
         let dLon = degreesToRadians(lon2 - lon1)
 
-        let a = sin(dLat / 2) * sin(dLat / 2) +
-                cos(degreesToRadians(lat1)) * cos(degreesToRadians(lat2)) *
-                sin(dLon / 2) * sin(dLon / 2)
+        let a =
+            sin(dLat / 2) * sin(dLat / 2) + cos(degreesToRadians(lat1)) * cos(degreesToRadians(lat2)) * sin(dLon / 2)
+            * sin(dLon / 2)
         let c = 2 * atan2(sqrt(a), sqrt(1 - a))
 
         return earthRadiusKm * c

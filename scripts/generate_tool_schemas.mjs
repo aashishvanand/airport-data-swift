@@ -41,6 +41,7 @@ if (json.includes('"""#')) throw new Error('A schema contains the Swift string d
 
 const target = join(dirname(fileURLToPath(import.meta.url)), '../Sources/AirportData/ToolSchemas.swift');
 writeFileSync(target, `// Generated from airport-data-js by scripts/generate_tool_schemas.mjs. Do not edit by hand.
+// swift-format-ignore-file
 
 let toolSchemasJSON = #"""
 ${json}

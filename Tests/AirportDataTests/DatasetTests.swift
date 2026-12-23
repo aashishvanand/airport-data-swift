@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import AirportData
 
 /// The packed resource and the indexes give the same answers as the source data and full scans.
@@ -15,7 +16,8 @@ final class DatasetTests: XCTestCase {
         for (row, a) in zip(rows, all) {
             func text(_ key: String) -> String { row[key] as? String ?? "" }
             func number(_ key: String) -> Double? { (row[key] as? NSNumber)?.doubleValue }
-            let same = text("iata") == a.iata && text("icao") == a.icao && text("faa_code") == a.faaCode
+            let same =
+                text("iata") == a.iata && text("icao") == a.icao && text("faa_code") == a.faaCode
                 && text("time") == a.time && text("country_code") == a.countryCode
                 && text("continent") == a.continent && text("airport") == a.airport && text("type") == a.type
                 && text("city") == a.city && text("city_code") == a.cityCode
@@ -125,7 +127,7 @@ final class DatasetTests: XCTestCase {
             _ = try? AirportData.getLargestAirportsByContinent("AS", sortBy: i % 2 == 0 ? .runway : .elevation)
             _ = AirportData.findNearestAirport(latitude: Double(i), longitude: 10)
         }
-        let noon = Date(timeIntervalSince1970: 1_782_907_200) // 2026-07-01T12:00:00Z
+        let noon = Date(timeIntervalSince1970: 1_782_907_200)  // 2026-07-01T12:00:00Z
         XCTAssertEqual(try AirportData.formatAirportTime("NRT", at: noon, format: "HH:mm"), "21:00")
         XCTAssertEqual(try AirportData.formatAirportTime("JFK", at: noon, format: "HH:mm"), "08:00")
     }

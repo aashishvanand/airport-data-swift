@@ -75,21 +75,23 @@ extension AirportData {
         case "findAirports": return json(findAirports(args.filter))
         case "getAirportCount": return .number(Double(getAirportCount(args.filter)))
         case "getLargestAirportsByContinent":
-            return json(try getLargestAirportsByContinent(
-                args.string("continentCode"),
-                limit: args.int("limit") ?? 10,
-                sortBy: args.optionalString("sortBy").flatMap(AirportSortKey.init) ?? .runway
-            ))
+            return json(
+                try getLargestAirportsByContinent(
+                    args.string("continentCode"),
+                    limit: args.int("limit") ?? 10,
+                    sortBy: args.optionalString("sortBy").flatMap(AirportSortKey.init) ?? .runway
+                ))
         case "getMultipleAirports":
             return .array(getMultipleAirports(args.strings("codes") ?? []).map { $0.map(\.json) ?? .null })
 
         case "findNearbyAirports":
-            return .array(findNearbyAirports(
-                latitude: args.number("lat"),
-                longitude: args.number("lon"),
-                radiusKm: args.optionalNumber("radiusKm") ?? 100,
-                limit: args.int("limit")
-            ).map(\.json))
+            return .array(
+                findNearbyAirports(
+                    latitude: args.number("lat"),
+                    longitude: args.number("lon"),
+                    radiusKm: args.optionalNumber("radiusKm") ?? 100,
+                    limit: args.int("limit")
+                ).map(\.json))
         case "findNearestAirport":
             return findNearestAirport(
                 latitude: args.number("lat"), longitude: args.number("lon"), filter: args.filter
@@ -102,19 +104,23 @@ extension AirportData {
                 countryCode: args.optionalString("country_code"),
                 fuzzy: args.bool("fuzzy") ?? true
             )
-            return .array(try search(args.string("query"), options: options).map {
-                $0.airport.json.adding(["score": .number($0.score), "matchType": .string($0.matchType.rawValue)])
-            })
+            return .array(
+                try search(args.string("query"), options: options).map {
+                    $0.airport.json.adding(["score": .number($0.score), "matchType": .string($0.matchType.rawValue)])
+                })
 
         case "calculateDistance":
             return .number(try calculateDistance(args.string("code1"), args.string("code2")))
         case "calculateDistanceMatrix":
             let matrix = try calculateDistanceMatrix(args.strings("codes") ?? [])
             return [
-                "airports": .array(matrix.airports.map {
-                    ["code": .string($0.code), "name": .string($0.name),
-                     "iata": .string($0.iata), "icao": .string($0.icao)]
-                }),
+                "airports": .array(
+                    matrix.airports.map {
+                        [
+                            "code": .string($0.code), "name": .string($0.name),
+                            "iata": .string($0.iata), "icao": .string($0.icao),
+                        ]
+                    }),
                 "distances": .object(matrix.distances.mapValues { .object($0.mapValues(JSONValue.number)) }),
             ]
         case "validateIataCode": return .bool(validateIataCode(args.string("code")))
@@ -155,13 +161,14 @@ extension AirportData {
             let dateStyle = args.style("dateStyle")
             let timeStyle = args.style("timeStyle")
             let unset = dateStyle == nil && timeStyle == nil
-            return .string(try formatAirportTime(
-                args.string("code"),
-                at: args.date(),
-                locale: Locale(identifier: args.optionalString("locale") ?? "en_US"),
-                dateStyle: dateStyle ?? (unset ? .medium : .none),
-                timeStyle: timeStyle ?? (unset ? .short : .none)
-            ))
+            return .string(
+                try formatAirportTime(
+                    args.string("code"),
+                    at: args.date(),
+                    locale: Locale(identifier: args.optionalString("locale") ?? "en_US"),
+                    dateStyle: dateStyle ?? (unset ? .medium : .none),
+                    timeStyle: timeStyle ?? (unset ? .short : .none)
+                ))
 
         default:
             // ToolSchemas.swift was regenerated with a tool that has no case above.
@@ -189,8 +196,8 @@ extension AirportData {
     }
 }
 
-private extension JSONValue {
-    func adding(_ fields: [String: JSONValue]) -> JSONValue {
+extension JSONValue {
+    fileprivate func adding(_ fields: [String: JSONValue]) -> JSONValue {
         guard case .object(let own) = self else { return self }
         return .object(own.merging(fields) { $1 })
     }
@@ -215,8 +222,8 @@ extension Airport {
     }
 }
 
-private extension AirportWithDistance {
-    var json: JSONValue { airport.json.adding(["distance": .number(distance)]) }
+extension AirportWithDistance {
+    fileprivate var json: JSONValue { airport.json.adding(["distance": .number(distance)]) }
 }
 
 /// Arguments that have been checked against a tool's schema and normalized as the check read them.
@@ -247,7 +254,8 @@ private struct ToolArguments {
             }
         }
         guard problems.isEmpty else {
-            throw AirportDataError.invalidInput("Invalid arguments for \(tool.name): \(problems.joined(separator: "; "))")
+            throw AirportDataError.invalidInput(
+                "Invalid arguments for \(tool.name): \(problems.joined(separator: "; "))")
         }
     }
 
@@ -369,9 +377,10 @@ private struct ToolArguments {
             if let min = limit("minItems") { try require(count >= min, "must have at least \(shown(min)) item(s)") }
             if let max = limit("maxItems") { try require(count <= max, "must have at most \(shown(max)) item(s)") }
             guard let itemSchema = schema["items"] else { return value }
-            return .array(try items.enumerated().map {
-                try check($0.element, itemSchema, name: name, path: "\(path)[\($0.offset)]")
-            })
+            return .array(
+                try items.enumerated().map {
+                    try check($0.element, itemSchema, name: name, path: "\(path)[\($0.offset)]")
+                })
 
         default:
             throw Problem("\(path) must be of type \(schema["type"]?.anyValue as? String ?? "unknown")")

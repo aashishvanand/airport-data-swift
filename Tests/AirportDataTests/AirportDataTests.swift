@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import AirportData
 
 final class AirportDataTests: XCTestCase {
@@ -125,9 +126,10 @@ final class AirportDataTests: XCTestCase {
     func testFindAirportsMultipleCriteria() {
         let airports = AirportData.findAirports(AirportFilter(countryCode: "GB", type: "airport"))
         XCTAssertGreaterThanOrEqual(airports.count, 0)
-        XCTAssertTrue(airports.allSatisfy {
-            $0.countryCode == "GB" && $0.type.lowercased().contains("airport")
-        })
+        XCTAssertTrue(
+            airports.allSatisfy {
+                $0.countryCode == "GB" && $0.type.lowercased().contains("airport")
+            })
     }
 
     func testFindAirportsScheduledService() {

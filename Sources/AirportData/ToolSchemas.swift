@@ -1,4 +1,5 @@
 // Generated from airport-data-js by scripts/generate_tool_schemas.mjs. Do not edit by hand.
+// swift-format-ignore-file
 
 let toolSchemasJSON = #"""
 [
