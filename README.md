@@ -519,10 +519,13 @@ for code in codes {
 | Python | [airport-data-python](https://github.com/aashishvanand/airport-data-python) |
 | Dart/Flutter | [airport-data-dart](https://github.com/aashishvanand/airport-data-dart) |
 | Rust | [airport-data-rust](https://github.com/aashishvanand/airport-data-rust) |
+| Go | [airport-data-go](https://github.com/aashishvanand/airport-data-go) |
+| Kotlin | [airport-data-kotlin](https://github.com/aashishvanand/airport-data-kotlin) |
 
 ## Data Source
 
-This library uses a comprehensive dataset of worldwide airports with regular updates to ensure accuracy and completeness.
+The dataset is maintained in [airport-data-js](https://github.com/aashishvanand/airport-data-js) and draws on
+[OurAirports](https://ourairports.com/data/), whose data is in the public domain.
 
 ## License
 

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import AirportData
 
 final class ToolTests: XCTestCase {
@@ -75,13 +76,16 @@ final class ToolTests: XCTestCase {
         XCTAssertEqual(sin?["scheduled_service"], true)
 
         let search = try run("search", ["query": "New York", "limit": 3])
-        XCTAssertEqual([search[0]?["iata"], search[1]?["iata"], search[2]?["iata"], search[3]?["iata"]], ["JFK", "EWR", "LGA", nil])
+        XCTAssertEqual(
+            [search[0]?["iata"], search[1]?["iata"], search[2]?["iata"], search[3]?["iata"]],
+            ["JFK", "EWR", "LGA", nil])
         XCTAssertEqual(search[0]?["matchType"], "city")
 
         XCTAssertEqual(try run("getMultipleAirports", ["codes": ["SIN", "ZZZ"]])[1], .null)
         XCTAssertEqual(try run("getAirportCount"), 18765)
         XCTAssertEqual(try run("getAirportCount", ["type": .null]), 18765)
-        XCTAssertEqual(try run("getAirportCount", ["time": "Europe/Kiev"]), try run("getAirportCount", ["time": "Europe/Kyiv"]))
+        XCTAssertEqual(
+            try run("getAirportCount", ["time": "Europe/Kiev"]), try run("getAirportCount", ["time": "Europe/Kyiv"]))
         XCTAssertEqual(try run("getUtcOffset", ["code": "JFK", "date": "2026-07-01T12:00:00Z"]), -4)
         XCTAssertEqual(
             try run("getLocalTime", ["code": "JFK", "date": "2026-07-01T14:00:00+02:00"])["iso"],

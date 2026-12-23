@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import AirportData
 
 /// Expected values come from airport-data-js 4.1.2 on the same dataset.
@@ -125,7 +126,9 @@ final class JsParityTests: XCTestCase {
         XCTAssertEqual(AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50).count, 26)
         let limited = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50, limit: 3)
         XCTAssertEqual(codes(limited.map(\.airport)), ["QQW", "QQU", "QQS"])
-        XCTAssertEqual(AirportData.findNearbyAirports(latitude: -16.8, longitude: -179.99, radiusKm: 100).first?.airport.iata, "TVU")
+        XCTAssertEqual(
+            AirportData.findNearbyAirports(latitude: -16.8, longitude: -179.99, radiusKm: 100).first?.airport.iata,
+            "TVU")
         XCTAssertEqual(codes(AirportData.getAirportsByType("large_airport", limit: 3)), ["AAL", "ABE", "ABQ"])
         XCTAssertEqual(AirportData.getAirportsByType("airport", limit: 5).count, 5)
     }
@@ -223,7 +226,9 @@ final class JsParityTests: XCTestCase {
     }
 
     func testAirportsByRetiredTimeZone() throws {
-        for (retired, current, member) in [("Europe/Kiev", "Europe/Kyiv", "KBP"), (" America/Godthab ", "America/Nuuk", "GOH")] {
+        for (retired, current, member) in [
+            ("Europe/Kiev", "Europe/Kyiv", "KBP"), (" America/Godthab ", "America/Nuuk", "GOH"),
+        ] {
             let want = codes(try AirportData.getAirportsByTimezone(current))
             XCTAssertTrue(want.contains(member))
             XCTAssertEqual(codes(try AirportData.getAirportsByTimezone(retired)), want)
@@ -262,7 +267,7 @@ final class JsParityTests: XCTestCase {
     func testReviewDataFixes() throws {
         XCTAssertEqual(codes(try AirportData.getAirportsByCity("Izmir")).sorted(), ["ADB", "IGL"])
         let cases: [(String, Int, String)] = [
-            ("CQW", 5730, "Wulong"), // OurAirports has metres: 1747
+            ("CQW", 5730, "Wulong"),  // OurAirports has metres: 1747
             ("HTT", 9662, "Mengnai"),
             ("PZI", 6483, "Panzhihua (Renhe)"),
             ("CXR", 40, "Nha Trang"),
@@ -334,7 +339,8 @@ final class JsParityTests: XCTestCase {
 
     func testTrimsNewlines() throws {
         XCTAssertEqual(try AirportData.getAirportByIata("LHR\n").first?.icao, "EGLL")
-        XCTAssertEqual(try AirportData.calculateDistance("LHR\n", "\tJFK"), try AirportData.calculateDistance("LHR", "JFK"))
+        XCTAssertEqual(
+            try AirportData.calculateDistance("LHR\n", "\tJFK"), try AirportData.calculateDistance("LHR", "JFK"))
         XCTAssertTrue(AirportData.validateIcaoCode("egll\r\n"))
         XCTAssertEqual(AirportData.getMultipleAirports(["sin\n"]).first??.iata, "SIN")
         let matrix = try AirportData.calculateDistanceMatrix([" sin ", "lhr"])

@@ -14,6 +14,7 @@ jobs:
   release:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
 
@@ -23,29 +24,30 @@ jobs:
       with:
         fetch-depth: 0
 
-    - name: Get version from Package.swift
+    - name: Read the version
       id: version
       run: |
-        # Extract version from the latest commit message, expected format: "Release X.Y.Z"
-        VERSION=$(git log -1 --pretty=%s | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "")
-        if [ -z "$VERSION" ]; then
-          echo "No version found in commit message. Commit message should contain a version like 'Release 1.2.3'"
+        VERSION=$(tr -d '[:space:]' < VERSION)
+        if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error file=VERSION::Expected a version like 1.2.3, got '$VERSION'"
+          exit 1
+        fi
+        if ! grep -qF "## [$VERSION]" CHANGELOG.md; then
+          echo "::error file=CHANGELOG.md::No entry for $VERSION"
+          exit 1
+        fi
+        if git rev-parse --verify --quiet "refs/tags/$VERSION" >/dev/null; then
+          echo "::error file=VERSION::Tag $VERSION already exists. Raise the version before releasing."
           exit 1
         fi
         echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-        echo "Detected version: $VERSION"
-
-    - name: Check if tag already exists
-      run: |
-        if git rev-parse "${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-          echo "Tag ${{ steps.version.outputs.version }} already exists"
-          exit 1
-        fi
 
     - name: Create and push tag
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
-        git tag "${{ steps.version.outputs.version }}"
-        git push origin "${{ steps.version.outputs.version }}"
+        git tag "$VERSION"
+        git push origin "refs/tags/$VERSION"
 
     - name: Create GitHub Release
       uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6

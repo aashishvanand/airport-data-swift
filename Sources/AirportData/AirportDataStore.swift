@@ -143,7 +143,8 @@ final class AirportDataStore: @unchecked Sendable {
     /// Decodes the column-by-column format written by scripts/generate_resource.py.
     static func decodeAirports(_ data: Data) throws -> [Airport] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              root["format"] as? Int == 2, let count = root["count"] as? Int else {
+            root["format"] as? Int == 2, let count = root["count"] as? Int
+        else {
             throw LoadError(description: "unknown dataset format")
         }
 
@@ -161,9 +162,10 @@ final class AirportDataStore: @unchecked Sendable {
         }
         func indexed(_ key: String) throws -> [String] {
             guard let packed = root[key] as? [String: Any],
-                  let values = packed["values"] as? [String],
-                  let rows = packed["rows"] as? [Int], rows.count == count,
-                  rows.allSatisfy(values.indices.contains) else {
+                let values = packed["values"] as? [String],
+                let rows = packed["rows"] as? [Int], rows.count == count,
+                rows.allSatisfy(values.indices.contains)
+            else {
                 throw LoadError(description: "column \(key) is missing or malformed")
             }
             return rows.map { values[$0] }
