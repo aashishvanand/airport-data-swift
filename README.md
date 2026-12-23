@@ -51,6 +51,7 @@ https://github.com/aashishvanand/airport-data-swift.git
 - Code validation utilities
 - Airport ranking by runway length and elevation
 - Thread-safe with lazy loading and in-memory caching
+- Tool definitions and a dispatcher for LLM function calling (`airportTools`, `executeTool`)
 - Zero external dependencies
 - Supports iOS 13+, macOS 10.15+, tvOS 13+, watchOS 6+
 
@@ -59,11 +60,11 @@ https://github.com/aashishvanand/airport-data-swift.git
 Each `Airport` struct contains the following properties:
 
 ```swift
-public struct Airport {
+public struct Airport: Codable, Hashable, Identifiable {
     let iata: String              // 3-letter IATA code
     let icao: String              // 4-letter ICAO code
     let time: String              // Timezone identifier (e.g. "Asia/Singapore")
-    let utc: Double               // UTC offset in hours (July snapshot, ignores DST: use getUtcOffset)
+    var utc: Double               // Deprecated: July snapshot that ignores DST. Use getUtcOffset
     let countryCode: String       // 2-letter ISO country code
     let continent: String         // 2-letter continent code (AS, EU, NA, SA, AF, OC, AN)
     let airport: String           // Airport name
@@ -71,6 +72,7 @@ public struct Airport {
     let longitude: Double         // Longitude coordinate
     let elevationFt: Int?         // Elevation in feet
     let type: String              // Airport type
+    var airportType: AirportType? // The type as an enum
     let scheduledService: Bool    // Has scheduled commercial service
     let wikipedia: String         // Wikipedia URL
     let website: String           // Airport website URL
@@ -191,7 +193,8 @@ let distance = try AirportData.calculateDistance("LHR", "JFK")
 ```
 
 #### `findNearestAirport(latitude:longitude:filter:)`
-Finds the single nearest airport to given coordinates, optionally with filters.
+Finds the single nearest airport to given coordinates, optionally with the same filters as `findAirports`.
+The distance is in kilometers, rounded to 2 decimals.
 
 ```swift
 // Find nearest airport to coordinates
@@ -201,7 +204,7 @@ let nearest = AirportData.findNearestAirport(latitude: 1.35019, longitude: 103.9
 let nearestHub = AirportData.findNearestAirport(
     latitude: 1.35019,
     longitude: 103.994003,
-    filter: NearestAirportFilter(type: "large_airport", hasScheduledService: true)
+    filter: AirportFilter(type: "large_airport", hasScheduledService: true)
 )
 ```
 
@@ -264,6 +267,9 @@ let longRunwayAirports = AirportData.findAirports(AirportFilter(
 
 // City, metro code and FAA identifier filters
 let nycAirports = AirportData.findAirports(AirportFilter(cityCode: "NYC"))
+
+// Time zone; retired names such as "Europe/Kiev" work too
+let kyivTime = AirportData.findAirports(AirportFilter(time: "Europe/Kyiv"))
 ```
 
 #### `getAutocompleteSuggestions(_:)`
@@ -337,14 +343,14 @@ print(stats.byCountry)  // Count by country code
 ```
 
 #### `getLargestAirportsByContinent(_:limit:sortBy:)`
-Gets the largest airports on a continent by runway length or elevation.
+Gets the largest airports on a continent by runway length or elevation. `limit` is 1 to 1000.
 
 ```swift
 // Top 5 by runway length
-let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: "runway")
+let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: .runway)
 
 // Top 10 by elevation
-let highAltitude = try AirportData.getLargestAirportsByContinent("SA", limit: 10, sortBy: "elevation")
+let highAltitude = try AirportData.getLargestAirportsByContinent("SA", limit: 10, sortBy: .elevation)
 ```
 
 ### Bulk Operations
@@ -403,9 +409,29 @@ Checks if an airport has scheduled commercial service.
 let operational = try AirportData.isAirportOperational("SIN")  // true
 ```
 
+### LLM Tools
+
+`airportTools` holds a JSON Schema definition for each function, the same ones as in
+[airport-data-js](https://github.com/aashishvanand/airport-data-js). Pass them to a model, then run its calls with `executeTool`,
+which rejects unknown tools and checks the arguments against the schema first.
+
+```swift
+// Anthropic takes the schema as `input_schema`, OpenAI as `parameters`
+let tools = AirportData.airportTools.map {
+    ["name": $0.name, "description": $0.description, "input_schema": $0.parameters.anyValue] as [String: Any]
+}
+
+let result = try AirportData.executeTool(name: "search", arguments: ["query": "New York", "limit": 3])
+result[0]?["iata"]  // "JFK"
+
+// Or with JSON text in and out
+let json = try AirportData.executeTool(name: "getAirportByIata", argumentsJSON: #"{"iataCode": "LHR"}"#)
+```
+
 ## Error Handling
 
-Methods that can fail throw `AirportDataError`:
+Methods that can fail throw `AirportDataError`: `.invalidInput` for malformed input, such as a 2-letter
+IATA code, and `.noDataFound` when nothing matches.
 
 ```swift
 do {

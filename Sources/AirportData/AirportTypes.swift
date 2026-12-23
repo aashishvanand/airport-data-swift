@@ -14,7 +14,9 @@ public struct AirportCountryStats: Equatable, Sendable {
     public let total: Int
     public let byType: [String: Int]
     public let withScheduledService: Int
+    /// Average runway length in feet, rounded to a whole number.
     public let averageRunwayLength: Double
+    /// Average elevation in feet, rounded to a whole number.
     public let averageElevation: Double
     public let timezones: [String]
 }
@@ -25,7 +27,9 @@ public struct AirportContinentStats: Equatable, Sendable {
     public let byType: [String: Int]
     public let byCountry: [String: Int]
     public let withScheduledService: Int
+    /// Average runway length in feet, rounded to a whole number.
     public let averageRunwayLength: Double
+    /// Average elevation in feet, rounded to a whole number.
     public let averageElevation: Double
     public let timezones: [String]
 }
@@ -44,10 +48,29 @@ public struct DistanceMatrix: Equatable, Sendable {
     public let distances: [String: [String: Double]]
 }
 
-/// Filters for advanced airport search. Code fields are case-insensitive.
-public struct AirportFilter: Sendable {
+/// The kinds of airport in the dataset (see ``Airport/airportType``).
+public enum AirportType: String, CaseIterable, Codable, Sendable {
+    case largeAirport = "large_airport"
+    case mediumAirport = "medium_airport"
+    case smallAirport = "small_airport"
+    case heliport
+    case seaplaneBase = "seaplane_base"
+    case closed
+}
+
+/// How `getLargestAirportsByContinent` ranks airports.
+public enum AirportSortKey: String, CaseIterable, Codable, Sendable {
+    case runway
+    case elevation
+}
+
+/// Filters for ``AirportData/findAirports(_:)``, ``AirportData/getAirportCount(_:)`` and
+/// ``AirportData/findNearestAirport(latitude:longitude:filter:)``. Criteria are combined with AND.
+/// Codes and types are case-insensitive and may be padded.
+public struct AirportFilter: Equatable, Sendable {
     public var countryCode: String?
     public var continent: String?
+    /// Airport type, e.g. "large_airport", or "airport" for all airport sizes.
     public var type: String?
     public var hasScheduledService: Bool?
     public var minRunwayFt: Int?
@@ -57,6 +80,32 @@ public struct AirportFilter: Sendable {
     public var cityCode: String?
     /// FAA location identifier (e.g. "80F").
     public var faaCode: String?
+    /// IANA time zone. A retired spelling finds the current name: "Europe/Kiev" matches "Europe/Kyiv".
+    public var time: String?
+    public var iata: String?
+    public var icao: String?
+    /// Exact airport name.
+    public var airport: String?
+    /// The stored UTC offset, a July snapshot that ignores daylight saving time.
+    public var utc: Double?
+    /// Exact latitude.
+    public var latitude: Double?
+    /// Exact longitude.
+    public var longitude: Double?
+    /// Exact elevation in feet.
+    public var elevationFt: Int?
+    /// Exact runway length in feet (see ``minRunwayFt`` for a minimum).
+    public var runwayLength: Int?
+    /// Exact URL.
+    public var wikipedia: String?
+    /// Exact URL.
+    public var website: String?
+    /// Exact URL.
+    public var flightradar24Url: String?
+    /// Exact URL.
+    public var radarboxUrl: String?
+    /// Exact URL.
+    public var flightawareUrl: String?
 
     public init(
         countryCode: String? = nil,
@@ -66,7 +115,21 @@ public struct AirportFilter: Sendable {
         minRunwayFt: Int? = nil,
         city: String? = nil,
         cityCode: String? = nil,
-        faaCode: String? = nil
+        faaCode: String? = nil,
+        time: String? = nil,
+        iata: String? = nil,
+        icao: String? = nil,
+        airport: String? = nil,
+        utc: Double? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        elevationFt: Int? = nil,
+        runwayLength: Int? = nil,
+        wikipedia: String? = nil,
+        website: String? = nil,
+        flightradar24Url: String? = nil,
+        radarboxUrl: String? = nil,
+        flightawareUrl: String? = nil
     ) {
         self.countryCode = countryCode
         self.continent = continent
@@ -76,10 +139,28 @@ public struct AirportFilter: Sendable {
         self.city = city
         self.cityCode = cityCode
         self.faaCode = faaCode
+        self.time = time
+        self.iata = iata
+        self.icao = icao
+        self.airport = airport
+        self.utc = utc
+        self.latitude = latitude
+        self.longitude = longitude
+        self.elevationFt = elevationFt
+        self.runwayLength = runwayLength
+        self.wikipedia = wikipedia
+        self.website = website
+        self.flightradar24Url = flightradar24Url
+        self.radarboxUrl = radarboxUrl
+        self.flightawareUrl = flightawareUrl
     }
+
+    /// Whether any criterion is set.
+    var isActive: Bool { self != AirportFilter() }
 }
 
-/// Filters for finding the nearest airport.
+/// The original, smaller filter for finding the nearest airport.
+@available(*, deprecated, message: "Use AirportFilter, which has more criteria")
 public struct NearestAirportFilter: Sendable {
     public var type: String?
     public var countryCode: String?
@@ -97,7 +178,7 @@ public struct NearestAirportFilter: Sendable {
 }
 
 /// An airport with an additional distance field (used for nearby/nearest results).
-public struct AirportWithDistance: Sendable {
+public struct AirportWithDistance: Equatable, Sendable {
     public let airport: Airport
     /// Distance in kilometers from the reference point.
     public let distance: Double

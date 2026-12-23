@@ -210,7 +210,7 @@ final class AirportDataTests: XCTestCase {
     // MARK: - getLargestAirportsByContinent
 
     func testGetLargestAirportsByContinentByRunway() throws {
-        let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: "runway")
+        let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: .runway)
         XCTAssertLessThanOrEqual(airports.count, 5)
         XCTAssertGreaterThan(airports.count, 0)
         // Check sorted by runway length descending
@@ -222,7 +222,7 @@ final class AirportDataTests: XCTestCase {
     }
 
     func testGetLargestAirportsByContinentByElevation() throws {
-        let airports = try AirportData.getLargestAirportsByContinent("SA", limit: 5, sortBy: "elevation")
+        let airports = try AirportData.getLargestAirportsByContinent("SA", limit: 5, sortBy: .elevation)
         XCTAssertLessThanOrEqual(airports.count, 5)
         // Check sorted by elevation descending
         for i in 0..<(airports.count - 1) {
@@ -306,7 +306,7 @@ final class AirportDataTests: XCTestCase {
     func testFindNearestAirportWithTypeFilter() {
         let nearest = AirportData.findNearestAirport(
             latitude: 51.5074, longitude: -0.1278,
-            filter: NearestAirportFilter(type: "large_airport")
+            filter: AirportFilter(type: "large_airport")
         )
         XCTAssertNotNil(nearest)
         XCTAssertEqual(nearest?.airport.type, "large_airport")
@@ -316,7 +316,7 @@ final class AirportDataTests: XCTestCase {
     func testFindNearestAirportWithTypeAndCountryFilter() {
         let nearest = AirportData.findNearestAirport(
             latitude: 40.7128, longitude: -74.0060,
-            filter: NearestAirportFilter(type: "large_airport", countryCode: "US")
+            filter: AirportFilter(countryCode: "US", type: "large_airport")
         )
         XCTAssertNotNil(nearest)
         XCTAssertNotNil(nearest?.distance)

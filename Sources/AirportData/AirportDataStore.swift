@@ -1,132 +1,229 @@
 import Foundation
 
+/// Lookup tables over the dataset. Values are row numbers in ascending order.
+struct AirportIndexes {
+    let byCountry: [String: [Int]]
+    let byContinent: [String: [Int]]
+    let byType: [String: [Int]]
+    /// Keyed by the current zone name, see `tzKey(_:)`.
+    let byZone: [String: [Int]]
+    /// Every row, ordered by latitude.
+    let latitudeOrder: [Int]
+    /// The latitudes of `latitudeOrder`, for binary search.
+    let latitudes: [Double]
+
+    init(_ airports: [Airport]) {
+        byCountry = Dictionary(grouping: airports.indices) { airports[$0].countryCode }
+        byContinent = Dictionary(grouping: airports.indices) { airports[$0].continent }
+        byType = Dictionary(grouping: airports.indices) { airports[$0].type }
+        byZone = Dictionary(grouping: airports.indices) { tzKey(airports[$0].time) }
+        latitudeOrder = airports.indices.sorted {
+            let (a, b) = (airports[$0].latitude, airports[$1].latitude)
+            return a != b ? a < b : $0 < $1
+        }
+        latitudes = latitudeOrder.map { airports[$0].latitude }
+    }
+
+    /// Position in `latitudeOrder` of the first airport at or north of `latitude`.
+    func firstPosition(atOrAbove latitude: Double) -> Int {
+        var low = 0
+        var high = latitudes.count
+        while low < high {
+            let mid = (low + high) / 2
+            if latitudes[mid] < latitude { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+}
+
 /// Internal data store that lazily loads and caches airport data with indexed lookups.
 final class AirportDataStore: @unchecked Sendable {
     static let shared = AirportDataStore()
 
-    private var _airports: [Airport]?
-    private var _iataIndex: [String: [Airport]]?
-    private var _icaoIndex: [String: [Airport]]?
+    private struct Loaded {
+        let airports: [Airport]
+        let byIata: [String: [Airport]]
+        let byIcao: [String: [Airport]]
+    }
+
+    private var _loaded: Loaded?
+    private var _indexes: AirportIndexes?
     private var _searchIndex: SearchIndex?
-    private let lock = NSLock()
+    private var _largest: [String: [Airport]] = [:]
+    /// Recursive, because building one cache reads another.
+    private let lock = NSRecursiveLock()
 
     private init() {}
 
-    /// All airports in the database.
-    var airports: [Airport] {
+    private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        if let cached = _airports {
-            return cached
-        }
-        let loaded = Self.loadAirports()
-        _airports = loaded
-        buildIndexes(from: loaded)
-        return loaded
+        return body()
     }
+
+    private var loaded: Loaded {
+        locked {
+            if let cached = _loaded { return cached }
+            let airports: [Airport]
+            do {
+                airports = try Self.loadAirports()
+            } catch {
+                fatalError("AirportData: failed to load airports.json: \(error)")
+            }
+            let built = Loaded(
+                airports: airports,
+                byIata: Dictionary(grouping: airports.filter { !$0.iata.isEmpty }) { $0.iata },
+                byIcao: Dictionary(grouping: airports.filter { !$0.icao.isEmpty }) { $0.icao }
+            )
+            _loaded = built
+            return built
+        }
+    }
+
+    /// All airports in the database.
+    var airports: [Airport] { loaded.airports }
 
     /// Index of airports by uppercase IATA code.
-    var iataIndex: [String: [Airport]] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = _iataIndex {
-            return cached
-        }
-        // Force load which also builds indexes
-        lock.unlock()
-        _ = airports
-        lock.lock()
-        return _iataIndex ?? [:]
-    }
+    var iataIndex: [String: [Airport]] { loaded.byIata }
 
     /// Index of airports by uppercase ICAO code.
-    var icaoIndex: [String: [Airport]] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = _icaoIndex {
-            return cached
+    var icaoIndex: [String: [Airport]] { loaded.byIcao }
+
+    /// Country, continent, type, time zone and latitude indexes (built on first use).
+    var indexes: AirportIndexes {
+        locked {
+            if let cached = _indexes { return cached }
+            let built = AirportIndexes(airports)
+            _indexes = built
+            return built
         }
-        lock.unlock()
-        _ = airports
-        lock.lock()
-        return _icaoIndex ?? [:]
     }
 
     /// Search keys, importance scores and city indexes (built on first use).
     var searchIndex: SearchIndex {
-        let all = airports
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = _searchIndex {
-            return cached
+        locked {
+            if let cached = _searchIndex { return cached }
+            let built = SearchIndex(airports: airports)
+            _searchIndex = built
+            return built
         }
-        let built = SearchIndex(airports: all)
-        _searchIndex = built
-        return built
     }
 
-    /// Builds IATA and ICAO indexes in one pass. Must be called with lock held.
-    private func buildIndexes(from airports: [Airport]) {
-        var iata = [String: [Airport]]()
-        iata.reserveCapacity(airports.count)
-        var icao = [String: [Airport]]()
-        icao.reserveCapacity(airports.count)
-        for airport in airports {
-            if !airport.iata.isEmpty {
-                let key = airport.iata.uppercased()
-                iata[key, default: []].append(airport)
+    /// A continent's airports, largest first (sorted once per continent and key).
+    func largestAirports(onContinent continent: String, by key: AirportSortKey) -> [Airport] {
+        locked {
+            let cacheKey = "\(continent):\(key.rawValue)"
+            if let cached = _largest[cacheKey] { return cached }
+            let all = airports
+            func value(_ i: Int) -> Int {
+                (key == .elevation ? all[i].elevationFt : all[i].runwayLength) ?? 0
             }
-            if !airport.icao.isEmpty {
-                let key = airport.icao.uppercased()
-                icao[key, default: []].append(airport)
-            }
+            let sorted = (indexes.byContinent[continent] ?? [])
+                .sorted { value($0) != value($1) ? value($0) > value($1) : $0 < $1 }
+                .map { all[$0] }
+            // Only known continents are cached, so bad input cannot grow the cache.
+            if !sorted.isEmpty { _largest[cacheKey] = sorted }
+            return sorted
         }
-        _iataIndex = iata
-        _icaoIndex = icao
     }
 
-    /// Loads airports using JSONSerialization (fast ObjC-based parser) instead of JSONDecoder.
-    private static func loadAirports() -> [Airport] {
+    // MARK: - Loading
+
+    struct LoadError: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    private static func loadAirports() throws -> [Airport] {
         guard let url = Bundle.module.url(forResource: "airports", withExtension: "json") else {
-            fatalError("AirportData: airports.json not found in bundle resources")
+            throw LoadError(description: "airports.json is not in the resource bundle")
         }
-        do {
-            let data = try Data(contentsOf: url)
-            let jsonArray = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
+        return try decodeAirports(Data(contentsOf: url))
+    }
 
-            var airports = [Airport]()
-            airports.reserveCapacity(jsonArray.count)
+    /// Decodes the column-by-column format written by scripts/generate_resource.py.
+    static func decodeAirports(_ data: Data) throws -> [Airport] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["format"] as? Int == 2, let count = root["count"] as? Int else {
+            throw LoadError(description: "unknown dataset format")
+        }
 
-            for dict in jsonArray {
-                let airport = Airport(
-                    iata: dict["iata"] as? String ?? "",
-                    icao: dict["icao"] as? String ?? "",
-                    time: dict["time"] as? String ?? "",
-                    utc: (dict["utc"] as? NSNumber)?.doubleValue ?? 0,
-                    countryCode: dict["country_code"] as? String ?? "",
-                    continent: dict["continent"] as? String ?? "",
-                    airport: dict["airport"] as? String ?? "",
-                    latitude: (dict["latitude"] as? NSNumber)?.doubleValue ?? 0,
-                    longitude: (dict["longitude"] as? NSNumber)?.doubleValue ?? 0,
-                    elevationFt: (dict["elevation_ft"] as? NSNumber)?.intValue,
-                    type: dict["type"] as? String ?? "",
-                    scheduledService: dict["scheduled_service"] as? Bool ?? false,
-                    wikipedia: dict["wikipedia"] as? String ?? "",
-                    website: dict["website"] as? String ?? "",
-                    runwayLength: (dict["runway_length"] as? NSNumber)?.intValue,
-                    flightradar24Url: dict["flightradar24_url"] as? String ?? "",
-                    radarboxUrl: dict["radarbox_url"] as? String ?? "",
-                    flightawareUrl: dict["flightaware_url"] as? String ?? "",
-                    faaCode: dict["faa_code"] as? String ?? "",
-                    city: dict["city"] as? String ?? "",
-                    cityCode: dict["city_code"] as? String ?? ""
-                )
-                airports.append(airport)
+        func column<T>(_ key: String, of type: T.Type = T.self) throws -> [T] {
+            guard let values = root[key] as? [T], values.count == count else {
+                throw LoadError(description: "column \(key) is missing or malformed")
             }
+            return values
+        }
+        func numbers(_ key: String) throws -> [Double] {
+            try column(key, of: NSNumber.self).map(\.doubleValue)
+        }
+        func optionalInts(_ key: String) throws -> [Int?] {
+            try column(key, of: Any.self).map { ($0 as? NSNumber)?.intValue }
+        }
+        func indexed(_ key: String) throws -> [String] {
+            guard let packed = root[key] as? [String: Any],
+                  let values = packed["values"] as? [String],
+                  let rows = packed["rows"] as? [Int], rows.count == count,
+                  rows.allSatisfy(values.indices.contains) else {
+                throw LoadError(description: "column \(key) is missing or malformed")
+            }
+            return rows.map { values[$0] }
+        }
+        func sparse(_ key: String) throws -> [Int: String] {
+            guard let rows = root[key] as? [String: String] else {
+                throw LoadError(description: "column \(key) is missing or malformed")
+            }
+            return Dictionary(uniqueKeysWithValues: rows.compactMap { row, value in Int(row).map { ($0, value) } })
+        }
 
-            return airports
-        } catch {
-            fatalError("AirportData: Failed to load airports.json: \(error)")
+        let iata: [String] = try column("iata")
+        let icao: [String] = try column("icao")
+        let name: [String] = try column("airport")
+        let city: [String] = try column("city")
+        let cityCode: [String] = try column("city_code")
+        let website: [String] = try column("website")
+        let wikipedia: [String] = try column("wikipedia")
+        let time = try indexed("time")
+        let countryCode = try indexed("country_code")
+        let continent = try indexed("continent")
+        let type = try indexed("type")
+        let utc = try numbers("utc")
+        let latitude = try numbers("latitude")
+        let longitude = try numbers("longitude")
+        let scheduled = try numbers("scheduled_service")
+        let elevation = try optionalInts("elevation_ft")
+        let runway = try optionalInts("runway_length")
+        let faaCode = try sparse("faa_code")
+        let flightradar24 = try sparse("flightradar24_url")
+        let radarbox = try sparse("radarbox_url")
+        let flightaware = try sparse("flightaware_url")
+
+        func link(_ base: String, _ code: String) -> String { code.isEmpty ? "" : base + code }
+
+        return (0..<count).map { i in
+            Airport(
+                iata: iata[i],
+                icao: icao[i],
+                time: time[i],
+                utc: utc[i],
+                countryCode: countryCode[i],
+                continent: continent[i],
+                airport: name[i],
+                latitude: latitude[i],
+                longitude: longitude[i],
+                elevationFt: elevation[i],
+                type: type[i],
+                scheduledService: scheduled[i] == 1,
+                wikipedia: wikipedia[i].hasPrefix("~")
+                    ? "https://en.wikipedia.org/wiki/" + wikipedia[i].dropFirst() : wikipedia[i],
+                website: website[i],
+                runwayLength: runway[i],
+                flightradar24Url: flightradar24[i] ?? link("https://www.flightradar24.com/airport/", iata[i]),
+                radarboxUrl: radarbox[i] ?? link("https://www.radarbox.com/airport/", icao[i]),
+                flightawareUrl: flightaware[i] ?? link("https://www.flightaware.com/live/airport/", icao[i]),
+                faaCode: faaCode[i] ?? "",
+                city: city[i],
+                cityCode: cityCode[i]
+            )
         }
     }
 }

@@ -42,17 +42,23 @@ If a field gains a new type (`NoneType`, `str` in a numeric field, and so on), c
 and add a test for it. Also read the top of the upstream changelog for data fixes and breaking type changes:
 `git -C ../airport-data-js show origin/main:CHANGELOG.md | head -80`.
 
-Decoder: `AirportDataStore` loads the bundled resource with `JSONSerialization` and reads numbers with `as? NSNumber`,
-so `null` becomes `nil`.
+Decoder: `AirportDataStore.decodeAirports` reads the packed resource with `JSONSerialization`; `null` becomes `nil`.
 
 ## 3. Regenerate derived files
 
-The bundled resource is a compact, normalized copy of the data, with `utc`/`latitude`/`longitude` as floats, `scheduled_service` as a bool and missing ints as null.
-Regenerate it with:
+The bundled resource holds the data column by column (see the top of the script for the format). The script stops if an
+airport has no coordinates or a field it does not know, and checks that it can restore every row.
 ```bash
 python3 scripts/generate_resource.py   # writes Sources/AirportData/Resources/airports.json
 ```
-If you change the script, make sure it still reproduces the previous resource byte-for-byte from the previous `data/airports.json`.
+If you change the format, change `FORMAT` in the script and `decodeAirports` with it. `DatasetTests` compares the loaded
+airports with `data/airports.json`.
+
+If the upstream tool definitions (`src/tools.ts`) changed, regenerate them too. A new tool needs a case in
+`AirportTools.swift`, or a line in the script's `NOT_PORTED`:
+```bash
+node scripts/generate_tool_schemas.mjs   # reads main on GitHub, writes Sources/AirportData/ToolSchemas.swift
+```
 
 ## 4. Check for dependency updates
 
