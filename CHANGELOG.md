@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-js/blob/main/CHANGELOG.md), which this library ports.
 
+## [Unreleased]
+
+### 🆕 New Features
+
+- **LLM tools** ([#12](https://github.com/aashishvanand/airport-data-swift/issues/12)): `airportTools` has the JSON Schema definitions of airport-data-js for all 28 functions, and `executeTool` runs a call after checking its name and arguments.
+- **More filters** ([#11](https://github.com/aashishvanand/airport-data-swift/issues/11)): `AirportFilter` also takes `time` (retired zone names included), `iata`, `icao`, `airport`, `utc`, coordinates, elevation, runway length and the links. `findNearestAirport` takes the same filter.
+- `Airport` is `Codable` (with the dataset's field names), `Hashable` and `Identifiable`. `AirportWithDistance`, `AirportSearchResult` and `AirportFilter` are `Equatable`.
+- `AirportType` and `AirportSortKey` enums, `Airport.airportType`, and `getAirportsByType(.largeAirport)`.
+- Documentation catalog for the Swift Package Index.
+
+### ⚠️ Deprecations
+
+- `Airport.utc`: use `getUtcOffset(_:at:)`, which accounts for daylight saving time.
+- `NearestAirportFilter`: use `AirportFilter`.
+- `sortBy` as a string: use `.runway` or `.elevation`.
+
+### 🔄 Changes
+
+- **Malformed input throws `.invalidInput` instead of `.noDataFound`**: IATA, ICAO, country and continent codes of the wrong form, and blank time zones.
+- `searchByName` and `getAirportsByCity` reject text over 100 characters.
+- Average runway lengths and elevations are whole numbers, and the distance of `findNearestAirport` has 2 decimals, as in airport-data-js.
+- A `minRunwayFt` of 0 or less also matches airports without a known runway length.
+
+### 🐛 Fixes
+
+- **`getLargestAirportsByContinent` no longer crashes on a negative limit** ([#10](https://github.com/aashishvanand/airport-data-swift/issues/10)). A limit outside 1 to 1000 or an unknown `sortBy` throws `.invalidInput`.
+- Newlines around codes, types and time zones are ignored, and the keys of a distance matrix are trimmed.
+
+### 🚀 Performance
+
+- **The bundled dataset is 2.3 MB instead of 9.8 MB** and loads in less than half the time ([#13](https://github.com/aashishvanand/airport-data-swift/issues/13)).
+- Nearby, nearest, country, continent, type and time zone lookups use indexes instead of scanning every airport. `getLargestAirportsByContinent` and `formatAirportTime` reuse their sort order and formatters.
+
 ## [1.1.0] - 2026-12-04
 
 Brings the library in line with airport-data-js 4.1.0, 4.1.1 and the fixes after them, on the same dataset (18,765 airports).

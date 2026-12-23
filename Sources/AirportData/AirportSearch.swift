@@ -39,7 +39,7 @@ public struct SearchOptions: Sendable {
 }
 
 /// An airport returned by ``AirportData/search(_:options:)``, with ranking details.
-public struct AirportSearchResult: Sendable {
+public struct AirportSearchResult: Equatable, Sendable {
     public let airport: Airport
     /// Relevance score (higher is better). Only meaningful for ordering.
     public let score: Double
