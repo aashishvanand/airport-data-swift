@@ -82,8 +82,8 @@ final class ToolTests: XCTestCase {
         XCTAssertEqual(search[0]?["matchType"], "city")
 
         XCTAssertEqual(try run("getMultipleAirports", ["codes": ["SIN", "ZZZ"]])[1], .null)
-        XCTAssertEqual(try run("getAirportCount"), 18765)
-        XCTAssertEqual(try run("getAirportCount", ["type": .null]), 18765)
+        XCTAssertEqual(try run("getAirportCount"), 18766)
+        XCTAssertEqual(try run("getAirportCount", ["type": .null]), 18766)
         XCTAssertEqual(
             try run("getAirportCount", ["time": "Europe/Kiev"]), try run("getAirportCount", ["time": "Europe/Kyiv"]))
         XCTAssertEqual(try run("getUtcOffset", ["code": "JFK", "date": "2026-07-01T12:00:00Z"]), -4)
