@@ -369,6 +369,15 @@ final class JsParityTests: XCTestCase {
             )?.airport.countryCode,
             "MY"
         )
+        // 1.1 took an optional filter, so passing one must still compile. None means unfiltered.
+        var filter: NearestAirportFilter?
+        let unfiltered = AirportData.findNearestAirport(latitude: 1.35, longitude: 103.8)
+        XCTAssertEqual(AirportData.findNearestAirport(latitude: 1.35, longitude: 103.8, filter: filter), unfiltered)
+        XCTAssertEqual(AirportData.findNearestAirport(latitude: 1.35, longitude: 103.8, filter: nil), unfiltered)
+        filter = NearestAirportFilter(countryCode: "MY")
+        XCTAssertEqual(
+            AirportData.findNearestAirport(latitude: 1.35, longitude: 103.8, filter: filter)?.airport.countryCode, "MY"
+        )
         XCTAssertEqual(try AirportData.getAirportByIata("DEL").first?.utc, 5.5)
     }
 }
