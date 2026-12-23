@@ -122,15 +122,16 @@ final class JsParityTests: XCTestCase {
         XCTAssertThrowsError(try AirportData.searchByName("!!"))
     }
 
-    func testNearbyAndTypeLimits() {
-        XCTAssertEqual(AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50).count, 26)
-        let limited = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50, limit: 3)
+    func testNearbyAndTypeLimits() throws {
+        XCTAssertEqual(
+            try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50).count, 26)
+        let limited = try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 50, limit: 3)
         XCTAssertEqual(codes(limited.map(\.airport)), ["QQW", "QQU", "QQS"])
         XCTAssertEqual(
-            AirportData.findNearbyAirports(latitude: -16.8, longitude: -179.99, radiusKm: 100).first?.airport.iata,
+            try AirportData.findNearbyAirports(latitude: -16.8, longitude: -179.99, radiusKm: 100).first?.airport.iata,
             "TVU")
-        XCTAssertEqual(codes(AirportData.getAirportsByType("large_airport", limit: 3)), ["AAL", "ABE", "ABQ"])
-        XCTAssertEqual(AirportData.getAirportsByType("airport", limit: 5).count, 5)
+        XCTAssertEqual(codes(try AirportData.getAirportsByType("large_airport", limit: 3)), ["AAL", "ABE", "ABQ"])
+        XCTAssertEqual(try AirportData.getAirportsByType("airport", limit: 5).count, 5)
     }
 
     func testNewFieldsFiltersAndCodes() throws {
@@ -292,6 +293,7 @@ final class JsParityTests: XCTestCase {
         XCTAssertTrue(kyiv.contains("KBP"))
         XCTAssertEqual(codes(AirportData.findAirports(AirportFilter(time: " Europe/Kiev\n"))), kyiv)
         XCTAssertEqual(AirportData.getAirportCount(AirportFilter(time: "Nowhere/Land")), 0)
+        XCTAssertEqual(try AirportData.getAirportsByTimezone("Nowhere/Land"), [])
         XCTAssertEqual(AirportData.getAirportCount(AirportFilter(time: "")), 0)
     }
 
@@ -310,7 +312,7 @@ final class JsParityTests: XCTestCase {
         }
         XCTAssertEqual(AirportData.getAirportCount(AirportFilter(type: " Large_Airport ")), 802)
         // Every filter works for the nearest airport too.
-        let nearest = AirportData.findNearestAirport(
+        let nearest = try AirportData.findNearestAirport(
             latitude: 1.35, longitude: 103.8, filter: AirportFilter(minRunwayFt: 13000)
         )
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(nearest?.airport.runwayLength), 13000)
@@ -332,6 +334,19 @@ final class JsParityTests: XCTestCase {
         assertInvalid(try AirportData.getAirportsByTimezone(" \n"))
         assertInvalid(try AirportData.searchByName(String(repeating: "a", count: 101)))
         assertInvalid(try AirportData.getAirportsByCity(String(repeating: "a", count: 101)))
+        for value in [Double.nan, .infinity, -90.1, 91] {
+            assertInvalid(try AirportData.findNearbyAirports(latitude: value, longitude: 0, radiusKm: 10))
+            assertInvalid(try AirportData.findNearestAirport(latitude: value, longitude: 0))
+            assertInvalid(try AirportData.findNearbyAirports(latitude: 0, longitude: value * 2, radiusKm: 10))
+            assertInvalid(try AirportData.findNearestAirport(latitude: 0, longitude: value * 2))
+        }
+        for radius in [0, -1, Double.nan, .infinity] {
+            assertInvalid(try AirportData.findNearbyAirports(latitude: 0, longitude: 0, radiusKm: radius))
+        }
+        assertInvalid(try AirportData.findNearbyAirports(latitude: 0, longitude: 0, radiusKm: 10, limit: 0))
+        assertInvalid(try AirportData.getAirportsByType(" "))
+        assertInvalid(try AirportData.getAirportsByType("heliport", limit: 0))
+        assertInvalid(try AirportData.getAirportsByType(.heliport, limit: -1))
         for limit in [0, -1, 1001] {
             assertInvalid(try AirportData.getLargestAirportsByContinent("AS", limit: limit))
         }
@@ -352,7 +367,7 @@ final class JsParityTests: XCTestCase {
         let stats = try AirportData.getAirportStatsByCountry("US")
         XCTAssertEqual(stats.averageRunwayLength, stats.averageRunwayLength.rounded())
         XCTAssertEqual(stats.averageElevation, stats.averageElevation.rounded())
-        let nearest = try XCTUnwrap(AirportData.findNearestAirport(latitude: 51.5074, longitude: -0.1278))
+        let nearest = try XCTUnwrap(try AirportData.findNearestAirport(latitude: 51.5074, longitude: -0.1278))
         XCTAssertEqual(nearest.distance, (nearest.distance * 100).rounded() / 100)
     }
 
@@ -364,7 +379,7 @@ final class JsParityTests: XCTestCase {
         )
         XCTAssertThrowsError(try AirportData.getLargestAirportsByContinent("AS", sortBy: "size"))
         XCTAssertEqual(
-            AirportData.findNearestAirport(
+            try AirportData.findNearestAirport(
                 latitude: 1.35, longitude: 103.8, filter: NearestAirportFilter(type: "large_airport", countryCode: "MY")
             )?.airport.countryCode,
             "MY"

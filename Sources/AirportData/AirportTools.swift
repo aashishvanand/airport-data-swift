@@ -67,7 +67,7 @@ extension AirportData {
         case "getAirportByCountryCode": return json(try getAirportByCountryCode(args.string("countryCode")))
         case "getAirportByContinent": return json(try getAirportByContinent(args.string("continentCode")))
         case "searchByName": return json(try searchByName(args.string("query")))
-        case "getAirportsByType": return json(getAirportsByType(args.string("type"), limit: args.int("limit")))
+        case "getAirportsByType": return json(try getAirportsByType(args.string("type"), limit: args.int("limit")))
         case "getAutocompleteSuggestions": return json(getAutocompleteSuggestions(args.string("query")))
         case "getAirportsByTimezone": return json(try getAirportsByTimezone(args.string("timezone")))
         case "getAirportsByCity": return json(try getAirportsByCity(args.string("city")))
@@ -86,14 +86,14 @@ extension AirportData {
 
         case "findNearbyAirports":
             return .array(
-                findNearbyAirports(
+                try findNearbyAirports(
                     latitude: args.number("lat"),
                     longitude: args.number("lon"),
                     radiusKm: args.optionalNumber("radiusKm") ?? 100,
                     limit: args.int("limit")
                 ).map(\.json))
         case "findNearestAirport":
-            return findNearestAirport(
+            return try findNearestAirport(
                 latitude: args.number("lat"), longitude: args.number("lon"), filter: args.filter
             )?.json ?? .null
         case "search":

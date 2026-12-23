@@ -104,7 +104,7 @@ let airports = try AirportData.searchByName("Singapore")
 print(airports.count) // Multiple airports matching "Singapore"
 
 // Find nearby airports (within 50km of coordinates)
-let nearby = AirportData.findNearbyAirports(latitude: 1.35019, longitude: 103.994003, radiusKm: 50)
+let nearby = try AirportData.findNearbyAirports(latitude: 1.35019, longitude: 103.994003, radiusKm: 50)
 print(nearby) // Airports near Singapore Changi
 ```
 
@@ -179,9 +179,9 @@ let nyc = try AirportData.getAirportsByCityCode("NYC") // JFK, EWR, LGA, ...
 Finds airports within a specified radius of given coordinates.
 
 ```swift
-let nearby = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100)
+let nearby = try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100)
 // Returns airports within 100km of London, sorted by distance
-let closest3 = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100, limit: 3)
+let closest3 = try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100, limit: 3)
 ```
 
 #### `calculateDistance(_:_:)`
@@ -198,10 +198,10 @@ The distance is in kilometers, rounded to 2 decimals.
 
 ```swift
 // Find nearest airport to coordinates
-let nearest = AirportData.findNearestAirport(latitude: 1.35019, longitude: 103.994003)
+let nearest = try AirportData.findNearestAirport(latitude: 1.35019, longitude: 103.994003)
 
 // Find nearest large airport with scheduled service
-let nearestHub = AirportData.findNearestAirport(
+let nearestHub = try AirportData.findNearestAirport(
     latitude: 1.35019,
     longitude: 103.994003,
     filter: AirportFilter(type: "large_airport", hasScheduledService: true)
@@ -230,14 +230,14 @@ let asianAirports = try AirportData.getAirportByContinent("AS")
 Finds airports by their type.
 
 ```swift
-let largeAirports = AirportData.getAirportsByType("large_airport")
+let largeAirports = try AirportData.getAirportsByType("large_airport")
 // Types: large_airport, medium_airport, small_airport, heliport, seaplane_base
 
 // Use "airport" to match all airport types
-let allAirports = AirportData.getAirportsByType("airport")
+let allAirports = try AirportData.getAirportsByType("airport")
 
 // At most 5 results
-let firstFive = AirportData.getAirportsByType("large_airport", limit: 5)
+let firstFive = try AirportData.getAirportsByType("large_airport", limit: 5)
 ```
 
 #### `getAirportsByTimezone(_:)`
@@ -431,7 +431,10 @@ let json = try AirportData.executeTool(name: "getAirportByIata", argumentsJSON: 
 ## Error Handling
 
 Methods that can fail throw `AirportDataError`: `.invalidInput` for malformed input, such as a 2-letter
-IATA code, and `.noDataFound` when nothing matches.
+IATA code, `.noDataFound` when nothing matches, and `.dataUnavailable` if the bundled dataset cannot be loaded.
+
+The dataset loads on first use. Call `try AirportData.load()` to load it earlier, for example at launch. Functions
+that do not throw, such as `findAirports`, find nothing if it cannot be loaded.
 
 ```swift
 do {
@@ -446,7 +449,7 @@ do {
 ### Find airports near a city
 
 ```swift
-let parisAirports = AirportData.findNearbyAirports(latitude: 48.8566, longitude: 2.3522, radiusKm: 100)
+let parisAirports = try AirportData.findNearbyAirports(latitude: 48.8566, longitude: 2.3522, radiusKm: 100)
 print("Found \(parisAirports.count) airports near Paris")
 for result in parisAirports {
     print("\(result.airport.iata) - \(result.airport.airport) (\(Int(result.distance)) km)")

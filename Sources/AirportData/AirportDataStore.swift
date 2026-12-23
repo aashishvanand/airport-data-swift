@@ -38,7 +38,7 @@ struct AirportIndexes {
 
 /// Internal data store that lazily loads and caches airport data with indexed lookups.
 final class AirportDataStore: @unchecked Sendable {
-    static let shared = AirportDataStore()
+    static let shared = AirportDataStore { try loadAirports() }
 
     private struct Loaded {
         let airports: [Airport]
@@ -46,14 +46,19 @@ final class AirportDataStore: @unchecked Sendable {
         let byIcao: [String: [Airport]]
     }
 
-    private var _loaded: Loaded?
+    private let source: () throws -> [Airport]
+    /// The outcome is kept either way: a missing resource does not come back.
+    private var _loaded: Result<Loaded, AirportDataError>?
     private var _indexes: AirportIndexes?
     private var _searchIndex: SearchIndex?
     private var _largest: [String: [Airport]] = [:]
     /// Recursive, because building one cache reads another.
     private let lock = NSRecursiveLock()
 
-    private init() {}
+    /// - Parameter source: Reads the airports, once, on first use.
+    init(source: @escaping () throws -> [Airport]) {
+        self.source = source
+    }
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -61,33 +66,39 @@ final class AirportDataStore: @unchecked Sendable {
         return body()
     }
 
-    private var loaded: Loaded {
+    private var loaded: Result<Loaded, AirportDataError> {
         locked {
             if let cached = _loaded { return cached }
-            let airports: [Airport]
+            let result: Result<Loaded, AirportDataError>
             do {
-                airports = try Self.loadAirports()
+                let airports = try source()
+                result = .success(
+                    Loaded(
+                        airports: airports,
+                        byIata: Dictionary(grouping: airports.filter { !$0.iata.isEmpty }) { $0.iata },
+                        byIcao: Dictionary(grouping: airports.filter { !$0.icao.isEmpty }) { $0.icao }
+                    ))
             } catch {
-                fatalError("AirportData: failed to load airports.json: \(error)")
+                result = .failure(.dataUnavailable("The airport dataset could not be loaded: \(error)"))
             }
-            let built = Loaded(
-                airports: airports,
-                byIata: Dictionary(grouping: airports.filter { !$0.iata.isEmpty }) { $0.iata },
-                byIcao: Dictionary(grouping: airports.filter { !$0.icao.isEmpty }) { $0.icao }
-            )
-            _loaded = built
-            return built
+            _loaded = result
+            return result
         }
     }
 
-    /// All airports in the database.
-    var airports: [Airport] { loaded.airports }
+    /// Loads the dataset if needed, and throws if it cannot be loaded.
+    func load() throws {
+        _ = try loaded.get()
+    }
+
+    /// All airports in the database (none if it could not be loaded, see `load()`).
+    var airports: [Airport] { (try? loaded.get())?.airports ?? [] }
 
     /// Index of airports by uppercase IATA code.
-    var iataIndex: [String: [Airport]] { loaded.byIata }
+    var iataIndex: [String: [Airport]] { (try? loaded.get())?.byIata ?? [:] }
 
     /// Index of airports by uppercase ICAO code.
-    var icaoIndex: [String: [Airport]] { loaded.byIcao }
+    var icaoIndex: [String: [Airport]] { (try? loaded.get())?.byIcao ?? [:] }
 
     /// Country, continent, type, time zone and latitude indexes (built on first use).
     var indexes: AirportIndexes {
