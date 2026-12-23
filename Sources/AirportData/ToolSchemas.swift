@@ -1,4 +1,6 @@
-// Generated from airport-data-js by scripts/generate_tool_schemas.mjs. Do not edit by hand.
+// Generated from aashishvanand/airport-data-js by scripts/generate_tool_schemas.mjs. Do not edit by hand.
+// Source commit: 87611074cfc29a786a3434e612a503c6ee0ede0f
+// swift-format-ignore-file
 
 let toolSchemasJSON = #"""
 [

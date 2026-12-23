@@ -120,8 +120,22 @@ final class ToolTests: XCTestCase {
         assertInvalid("findAirports", ["type": "spaceport"], "type must be one of")
         assertInvalid("findAirports", ["continent": "XX"], "continent must be one of")
         assertInvalid("findAirports", ["colour": "red"], "colour is not an argument")
-        assertInvalid("getUtcOffset", ["code": "JFK", "date": "tomorrow"], "Invalid date")
-        assertInvalid("getUtcOffset", ["code": "JFK", "date": "2026-07-01T12:00:00"], "Invalid date")
+        assertInvalid("getAirportCount", ["colour": .null], "colour is not an argument")
+        for date in [
+            "tomorrow", "2026-07-01T12:00:00", "2026-07-01T12:00:00Zgarbage", "2026-07-01T12:00:00.5Zgarbage",
+            "2026-07-01T12:00:00+02:00x", "2026-07-01garbage", "2026-02-31", "2026-02-31T12:00:00Z", "2026-13-01",
+        ] {
+            assertInvalid("getUtcOffset", ["code": "JFK", "date": .string(date)], "Invalid date")
+        }
+    }
+
+    func testReadsIsoDates() throws {
+        for date in [
+            "2026-07-01T14:00:00Z", "2026-07-01T14:00:00.000Z", "2026-07-01T16:00:00+02:00", "2026-07-01T16:00:00+0200",
+        ] {
+            XCTAssertEqual(try run("getLocalTime", ["code": "LHR", "date": .string(date)])["time"], "15:00:00", date)
+        }
+        XCTAssertEqual(try run("getLocalTime", ["code": "LHR", "date": "2026-07-01"])["time"], "01:00:00")
     }
 
     func testJsonText() throws {

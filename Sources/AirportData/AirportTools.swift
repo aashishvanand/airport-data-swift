@@ -227,19 +227,17 @@ private struct ToolArguments {
     private var values: [String: JSONValue] = [:]
 
     init(_ arguments: [String: JSONValue], for tool: AirportTool) throws {
-        let given = arguments.filter { $0.value != .null }
         guard case .object(let properties)? = tool.parameters["properties"] else {
             throw AirportDataError.invalidInput("Tool \(tool.name) has no schema")
         }
-        var problems: [String] = []
+        var problems = arguments.keys.filter { properties[$0] == nil }.sorted()
+            .map { "\($0.prefix(64)) is not an argument of this tool" }
+        let given = arguments.filter { $0.value != .null }
         if case .array(let required)? = tool.parameters["required"] {
             for case .string(let key) in required where given[key] == nil { problems.append("\(key) is required") }
         }
         for (key, value) in given.sorted(by: { $0.key < $1.key }) {
-            guard let schema = properties[key] else {
-                problems.append("\(key.prefix(64)) is not an argument of this tool")
-                continue
-            }
+            guard let schema = properties[key] else { continue }
             do {
                 values[key] = try Self.check(value, schema, name: key, path: key)
             } catch let problem as Problem {
@@ -293,15 +291,18 @@ private struct ToolArguments {
     /// The `date` argument, or now.
     func date() throws -> Date {
         guard let text = optionalString("date")?.trimmingCharacters(in: .whitespacesAndNewlines) else { return Date() }
-        let formatter = ISO8601DateFormatter()
-        let formats: [ISO8601DateFormatter.Options] = [
-            [.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds], [.withFullDate],
-        ]
-        for options in formats {
-            // A date alone means midnight UTC. Do not read it from the front of a longer text.
-            if options == [.withFullDate], text.utf8.count != 10 { continue }
-            formatter.formatOptions = options
-            if let date = formatter.date(from: text) { return date }
+        // The formatter ignores text after the date, so check the whole form first.
+        let day = "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        let dateTime = "\(day)T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})"
+        if text.range(of: "^(\(day)|\(dateTime))$", options: .regularExpression) != nil {
+            let formatter = ISO8601DateFormatter()
+            // A date alone means midnight UTC. The formatter turns February 31 into March 3, so
+            // the day must also come back unchanged.
+            let midnight = "\(text.prefix(10))T00:00:00Z"
+            if let start = formatter.date(from: midnight), formatter.string(from: start) == midnight {
+                if text.contains(".") { formatter.formatOptions.insert(.withFractionalSeconds) }
+                if let date = text.contains("T") ? formatter.date(from: text) : start { return date }
+            }
         }
         throw AirportDataError.invalidInput(
             "Invalid date. Provide an ISO 8601 date-time with \"Z\" or a UTC offset, e.g. \"2026-07-01T09:00:00Z\""
