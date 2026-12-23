@@ -38,6 +38,7 @@ Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-j
 ### 🐛 Fixes
 
 - **`getLargestAirportsByContinent` no longer crashes on a negative limit** ([#10](https://github.com/aashishvanand/airport-data-swift/issues/10)). A limit outside 1 to 1000 or an unknown `sortBy` throws `.invalidInput`.
+- Distances between opposite points on the globe are no longer NaN because of rounding.
 - Newlines around codes, types and time zones are ignored, and the keys of a distance matrix are trimmed.
 
 ### 🚀 Performance

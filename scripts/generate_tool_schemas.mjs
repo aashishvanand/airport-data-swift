@@ -58,7 +58,8 @@ const kept = tools.filter(tool => !NOT_PORTED.has(tool.name)).map(tool => ({
     description: JS_ONLY.reduce((text, claim) => text.replace(claim, ''), tool.description),
 }));
 const json = JSON.stringify(kept, null, 2);
-if (json.includes('"""#')) throw new Error('A schema contains the Swift string delimiter');
+// Either would end the raw string below or run upstream text as Swift code (`\#(...)`).
+if (json.includes('"""#') || json.includes('\\#')) throw new Error('A schema contains a Swift string delimiter or escape');
 
 const target = join(dirname(fileURLToPath(import.meta.url)), '../Sources/AirportData/ToolSchemas.swift');
 writeFileSync(target, `// Generated from ${REPO} by scripts/generate_tool_schemas.mjs. Do not edit by hand.

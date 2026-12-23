@@ -185,7 +185,14 @@ final class AirportDataStore: @unchecked Sendable {
             guard let rows = root[key] as? [String: String] else {
                 throw LoadError(description: "column \(key) is missing or malformed")
             }
-            return Dictionary(uniqueKeysWithValues: rows.compactMap { row, value in Int(row).map { ($0, value) } })
+            var values: [Int: String] = [:]
+            for (text, value) in rows {
+                guard let row = Int(text), (0..<count).contains(row), values.updateValue(value, forKey: row) == nil
+                else {
+                    throw LoadError(description: "column \(key) has an invalid or repeated row \(text)")
+                }
+            }
+            return values
         }
 
         let iata: [String] = try column("iata")

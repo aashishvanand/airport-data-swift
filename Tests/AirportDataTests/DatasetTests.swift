@@ -140,4 +140,41 @@ final class DatasetTests: XCTestCase {
         XCTAssertEqual(try AirportData.formatAirportTime("NRT", at: noon, format: "HH:mm"), "21:00")
         XCTAssertEqual(try AirportData.formatAirportTime("JFK", at: noon, format: "HH:mm"), "08:00")
     }
+
+    /// Rounding can push the haversine term past 1 for opposite points, which gave NaN.
+    func testAntipodalDistancesAreFinite() throws {
+        let halfway = Double.pi * 6371
+        for airport in AirportDataStore.shared.airports {
+            let longitude = airport.longitude > 0 ? airport.longitude - 180 : airport.longitude + 180
+            let distance = AirportData.haversineDistance(
+                lat1: -airport.latitude, lon1: longitude, lat2: airport.latitude, lon2: airport.longitude
+            )
+            XCTAssertEqual(distance, halfway, accuracy: 0.01, airport.airport)
+        }
+        let nearest = try AirportData.findNearestAirport(
+            latitude: -17.310843, longitude: 117.28602999999998, filter: AirportFilter(iata: "SKB")
+        )
+        XCTAssertEqual(try XCTUnwrap(nearest).distance, halfway, accuracy: 0.01)
+    }
+
+    /// Damaged row keys must throw: a repeated key would otherwise crash the app.
+    func testSparseColumnsRejectBadRows() throws {
+        func dataset(faaCodes: [String: String]) throws -> Data {
+            let text = ["iata", "icao", "airport", "city", "city_code", "website", "wikipedia"]
+            let indexed = ["time", "country_code", "continent", "type"]
+            let numbers = ["utc", "latitude", "longitude", "scheduled_service", "elevation_ft", "runway_length"]
+            var root: [String: Any] = ["format": 2, "count": 1, "faa_code": faaCodes]
+            for key in text { root[key] = [""] }
+            for key in indexed { root[key] = ["values": ["x"], "rows": [0]] as [String: Any] }
+            for key in numbers { root[key] = [0] }
+            for key in ["flightradar24_url", "radarbox_url", "flightaware_url"] { root[key] = [String: String]() }
+            return try JSONSerialization.data(withJSONObject: root)
+        }
+        XCTAssertEqual(try AirportDataStore.decodeAirports(dataset(faaCodes: ["0": "A"])).first?.faaCode, "A")
+        for bad in [["0": "A", "00": "B"], ["x": "A"], ["1": "A"], ["-1": "A"]] {
+            XCTAssertThrowsError(try AirportDataStore.decodeAirports(dataset(faaCodes: bad)), "\(bad)") {
+                XCTAssertTrue($0 is AirportDataStore.LoadError, "\($0)")
+            }
+        }
+    }
 }

@@ -472,7 +472,7 @@ public enum AirportData {
                 && equal(filter.radarboxUrl, a.radarboxUrl)
                 && equal(filter.flightawareUrl, a.flightawareUrl)
         }
-        return (lists.first ?? Array(all.indices)).filter(matches)
+        return lists.first?.filter(matches) ?? all.indices.filter(matches)
     }
 
     /// Provides up to 10 autocomplete suggestions, ranked like ``search(_:options:)`` without typo
@@ -827,7 +827,8 @@ public enum AirportData {
         let a =
             sin(dLat / 2) * sin(dLat / 2) + cos(degreesToRadians(lat1)) * cos(degreesToRadians(lat2)) * sin(dLon / 2)
             * sin(dLon / 2)
-        let c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        // Rounding can take `a` past 1 for opposite points on the globe.
+        let c = 2 * atan2(sqrt(a), sqrt(max(0, 1 - a)))
 
         return earthRadiusKm * c
     }
