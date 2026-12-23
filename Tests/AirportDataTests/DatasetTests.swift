@@ -43,9 +43,9 @@ final class DatasetTests: XCTestCase {
         XCTAssertEqual(Set(all.map(\.id)).count, all.count)
     }
 
-    func testEveryTypeIsKnown() {
+    func testEveryTypeIsKnown() throws {
         XCTAssertEqual(Set(all.map(\.airportType)), Set(AirportType.allCases))
-        XCTAssertEqual(AirportData.getAirportsByType(.heliport), AirportData.getAirportsByType("heliport"))
+        XCTAssertEqual(try AirportData.getAirportsByType(.heliport), try AirportData.getAirportsByType("heliport"))
     }
 
     func testAirportRoundTripsThroughJson() throws {
@@ -72,12 +72,12 @@ final class DatasetTests: XCTestCase {
         AirportData.haversineDistance(lat1: point.0, lon1: point.1, lat2: a.latitude, lon2: a.longitude)
     }
 
-    func testNearbyMatchesAFullScan() {
+    func testNearbyMatchesAFullScan() throws {
         for point in points {
             let distances = all.map { (id: $0.id, distance: distance(point, $0)) }
             for radius in [50.0, 700, 6000, 11000] {
                 let want = distances.filter { $0.distance <= radius }
-                let got = AirportData.findNearbyAirports(latitude: point.0, longitude: point.1, radiusKm: radius)
+                let got = try AirportData.findNearbyAirports(latitude: point.0, longitude: point.1, radiusKm: radius)
                 XCTAssertEqual(Set(got.map(\.airport.id)), Set(want.map(\.id)), "\(point) \(radius) km")
                 XCTAssertEqual(got.map(\.distance), want.map(\.distance).sorted(), "\(point) \(radius) km")
             }
@@ -87,26 +87,35 @@ final class DatasetTests: XCTestCase {
     func testNearestMatchesAFullScan() throws {
         for point in points {
             let want = try XCTUnwrap(all.map { distance(point, $0) }.min())
-            let got = try XCTUnwrap(AirportData.findNearestAirport(latitude: point.0, longitude: point.1))
+            let got = try XCTUnwrap(try AirportData.findNearestAirport(latitude: point.0, longitude: point.1))
             XCTAssertEqual(got.distance, want, accuracy: 0.0051, "\(point)")
             XCTAssertEqual(distance(point, got.airport), want, "\(point)")
         }
     }
 
-    func testOddCoordinatesDoNotCrash() {
-        for value in [Double.nan, .infinity, -.infinity, 1e300] {
-            _ = AirportData.findNearbyAirports(latitude: value, longitude: value, radiusKm: 10)
-            _ = AirportData.findNearbyAirports(latitude: 0, longitude: 0, radiusKm: value, limit: -1)
-            _ = AirportData.findNearestAirport(latitude: value, longitude: 0)
-            _ = AirportData.findNearestAirport(latitude: 0, longitude: value)
+    func testReportsADatasetThatCannotBeLoaded() {
+        struct Broken: Error {}
+        var reads = 0
+        let store = AirportDataStore {
+            reads += 1
+            throw Broken()
         }
+        for _ in 0..<2 {
+            XCTAssertThrowsError(try store.load()) {
+                guard case AirportDataError.dataUnavailable = $0 else { return XCTFail("\($0)") }
+            }
+        }
+        XCTAssertTrue(store.airports.isEmpty)
+        XCTAssertTrue(store.iataIndex.isEmpty)
+        XCTAssertTrue(store.searchIndex.airports.isEmpty)
+        XCTAssertEqual(reads, 1)
+        XCTAssertNoThrow(try AirportData.load())
     }
 
     func testIndexesMatchFullScans() throws {
         XCTAssertEqual(try AirportData.getAirportByCountryCode("in"), all.filter { $0.countryCode == "IN" })
         XCTAssertEqual(try AirportData.getAirportByContinent("oc"), all.filter { $0.continent == "OC" })
-        XCTAssertEqual(AirportData.getAirportsByType("airport"), all.filter { $0.type.hasSuffix("_airport") })
-        XCTAssertEqual(AirportData.getAirportsByType("airport", limit: -1), [])
+        XCTAssertEqual(try AirportData.getAirportsByType("airport"), all.filter { $0.type.hasSuffix("_airport") })
         let filter = AirportFilter(countryCode: "US", continent: "NA", type: "airport", minRunwayFt: 9000)
         let want = all.filter {
             $0.countryCode == "US" && $0.continent == "NA" && $0.type.hasSuffix("_airport")
@@ -121,14 +130,51 @@ final class DatasetTests: XCTestCase {
         )
     }
 
-    func testConcurrentUse() {
+    func testConcurrentUse() throws {
         DispatchQueue.concurrentPerform(iterations: 64) { i in
             _ = try? AirportData.formatAirportTime(i % 2 == 0 ? "NRT" : "JFK", format: i % 3 == 0 ? "HH:mm" : nil)
             _ = try? AirportData.getLargestAirportsByContinent("AS", sortBy: i % 2 == 0 ? .runway : .elevation)
-            _ = AirportData.findNearestAirport(latitude: Double(i), longitude: 10)
+            _ = try? AirportData.findNearestAirport(latitude: Double(i), longitude: 10)
         }
         let noon = Date(timeIntervalSince1970: 1_782_907_200)  // 2026-07-01T12:00:00Z
         XCTAssertEqual(try AirportData.formatAirportTime("NRT", at: noon, format: "HH:mm"), "21:00")
         XCTAssertEqual(try AirportData.formatAirportTime("JFK", at: noon, format: "HH:mm"), "08:00")
+    }
+
+    /// Rounding can push the haversine term past 1 for opposite points, which gave NaN.
+    func testAntipodalDistancesAreFinite() throws {
+        let halfway = Double.pi * 6371
+        for airport in AirportDataStore.shared.airports {
+            let longitude = airport.longitude > 0 ? airport.longitude - 180 : airport.longitude + 180
+            let distance = AirportData.haversineDistance(
+                lat1: -airport.latitude, lon1: longitude, lat2: airport.latitude, lon2: airport.longitude
+            )
+            XCTAssertEqual(distance, halfway, accuracy: 0.01, airport.airport)
+        }
+        let nearest = try AirportData.findNearestAirport(
+            latitude: -17.310843, longitude: 117.28602999999998, filter: AirportFilter(iata: "SKB")
+        )
+        XCTAssertEqual(try XCTUnwrap(nearest).distance, halfway, accuracy: 0.01)
+    }
+
+    /// Damaged row keys must throw: a repeated key would otherwise crash the app.
+    func testSparseColumnsRejectBadRows() throws {
+        func dataset(faaCodes: [String: String]) throws -> Data {
+            let text = ["iata", "icao", "airport", "city", "city_code", "website", "wikipedia"]
+            let indexed = ["time", "country_code", "continent", "type"]
+            let numbers = ["utc", "latitude", "longitude", "scheduled_service", "elevation_ft", "runway_length"]
+            var root: [String: Any] = ["format": 2, "count": 1, "faa_code": faaCodes]
+            for key in text { root[key] = [""] }
+            for key in indexed { root[key] = ["values": ["x"], "rows": [0]] as [String: Any] }
+            for key in numbers { root[key] = [0] }
+            for key in ["flightradar24_url", "radarbox_url", "flightaware_url"] { root[key] = [String: String]() }
+            return try JSONSerialization.data(withJSONObject: root)
+        }
+        XCTAssertEqual(try AirportDataStore.decodeAirports(dataset(faaCodes: ["0": "A"])).first?.faaCode, "A")
+        for bad in [["0": "A", "00": "B"], ["x": "A"], ["1": "A"], ["-1": "A"]] {
+            XCTAssertThrowsError(try AirportDataStore.decodeAirports(dataset(faaCodes: bad)), "\(bad)") {
+                XCTAssertTrue($0 is AirportDataStore.LoadError, "\($0)")
+            }
+        }
     }
 }

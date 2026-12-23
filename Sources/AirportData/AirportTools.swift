@@ -40,13 +40,16 @@ extension AirportData {
     ///   - arguments: The arguments. `null` counts as left out.
     /// - Returns: The function's result as JSON.
     /// - Throws: `AirportDataError.invalidInput` for an unknown tool or arguments that do not match
-    ///   its schema, or whatever the function throws.
+    ///   its schema, `.dataUnavailable` if the dataset cannot be loaded, or whatever the function throws.
     public static func executeTool(name: String, arguments: [String: JSONValue] = [:]) throws -> JSONValue {
         guard let tool = toolsByName[name] else {
             let known = airportTools.map(\.name).joined(separator: ", ")
             throw AirportDataError.invalidInput("Unknown tool: \(name.prefix(64)). Available tools: \(known)")
         }
-        return try dispatch(name, ToolArguments(arguments, for: tool))
+        let checked = try ToolArguments(arguments, for: tool)
+        // Some functions find nothing without the dataset. A model must not take that for an answer.
+        try load()
+        return try dispatch(name, checked)
     }
 
     /// Runs a tool call with the arguments and the result as JSON text, as LLM APIs send them.
@@ -67,7 +70,7 @@ extension AirportData {
         case "getAirportByCountryCode": return json(try getAirportByCountryCode(args.string("countryCode")))
         case "getAirportByContinent": return json(try getAirportByContinent(args.string("continentCode")))
         case "searchByName": return json(try searchByName(args.string("query")))
-        case "getAirportsByType": return json(getAirportsByType(args.string("type"), limit: args.int("limit")))
+        case "getAirportsByType": return json(try getAirportsByType(args.string("type"), limit: args.int("limit")))
         case "getAutocompleteSuggestions": return json(getAutocompleteSuggestions(args.string("query")))
         case "getAirportsByTimezone": return json(try getAirportsByTimezone(args.string("timezone")))
         case "getAirportsByCity": return json(try getAirportsByCity(args.string("city")))
@@ -86,14 +89,14 @@ extension AirportData {
 
         case "findNearbyAirports":
             return .array(
-                findNearbyAirports(
+                try findNearbyAirports(
                     latitude: args.number("lat"),
                     longitude: args.number("lon"),
                     radiusKm: args.optionalNumber("radiusKm") ?? 100,
                     limit: args.int("limit")
                 ).map(\.json))
         case "findNearestAirport":
-            return findNearestAirport(
+            return try findNearestAirport(
                 latitude: args.number("lat"), longitude: args.number("lon"), filter: args.filter
             )?.json ?? .null
         case "search":

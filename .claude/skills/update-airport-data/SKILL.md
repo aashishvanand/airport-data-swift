@@ -115,4 +115,10 @@ tag already exists.
 ```bash
 gh pr merge <number> --merge --subject "Release X.Y.Z"
 ```
-Check the result with `git ls-remote --tags origin`.
+Check that both the tag and the GitHub Release exist:
+```bash
+git ls-remote --tags origin X.Y.Z
+gh release view X.Y.Z
+```
+If only the tag exists, a rerun of the workflow stops at the tag check. Create the release by hand:
+`gh release create X.Y.Z --verify-tag --title X.Y.Z --generate-notes`.

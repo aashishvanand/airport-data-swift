@@ -8,6 +8,12 @@ Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-j
 
 ## [Unreleased]
 
+### 💥 Breaking Changes
+
+- **`findNearbyAirports`, `findNearestAirport` and `getAirportsByType` throw** `.invalidInput` for coordinates out of range, a radius or limit that is not positive, and a blank type, as in airport-data-js ([#11](https://github.com/aashishvanand/airport-data-swift/issues/11)). Add `try` to these calls.
+- **`getAirportsByTimezone` returns `[]` for a zone without airports** instead of throwing `.noDataFound`.
+- **A dataset that cannot be loaded no longer crashes the app** ([#13](https://github.com/aashishvanand/airport-data-swift/issues/13)). Functions that throw report the new `AirportDataError.dataUnavailable`; the others find nothing. A `switch` over `AirportDataError` needs a case for it. `AirportData.load()` loads the dataset ahead of time and reports the problem.
+
 ### 🆕 New Features
 
 - **LLM tools** ([#12](https://github.com/aashishvanand/airport-data-swift/issues/12)): `airportTools` has the JSON Schema definitions of airport-data-js for all 28 functions, and `executeTool` runs a call after checking its name and arguments.
@@ -32,6 +38,7 @@ Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-j
 ### 🐛 Fixes
 
 - **`getLargestAirportsByContinent` no longer crashes on a negative limit** ([#10](https://github.com/aashishvanand/airport-data-swift/issues/10)). A limit outside 1 to 1000 or an unknown `sortBy` throws `.invalidInput`.
+- Distances between opposite points on the globe are no longer NaN because of rounding.
 - Newlines around codes, types and time zones are ignored, and the keys of a distance matrix are trimmed.
 
 ### 🚀 Performance

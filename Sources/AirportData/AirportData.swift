@@ -15,6 +15,37 @@ public enum AirportData {
 
     private static var store: AirportDataStore { AirportDataStore.shared }
 
+    /// The store with its dataset loaded, or the reason why it could not be.
+    private static func loadedStore() throws -> AirportDataStore {
+        let store = AirportDataStore.shared
+        try store.load()
+        return store
+    }
+
+    /// Loads the dataset now instead of on first use, which takes a moment.
+    ///
+    /// Functions that throw report a dataset that cannot be loaded themselves. Those that do not,
+    /// such as ``findAirports(_:)``, find nothing in that case, so call this first to tell the two apart.
+    /// - Throws: `AirportDataError.dataUnavailable` if the dataset is missing or damaged.
+    public static func load() throws {
+        _ = try loadedStore()
+    }
+
+    private static func validateCoordinates(_ latitude: Double, _ longitude: Double) throws {
+        guard (-90...90).contains(latitude) else {
+            throw AirportDataError.invalidInput("Invalid latitude. Must be between -90 and 90")
+        }
+        guard (-180...180).contains(longitude) else {
+            throw AirportDataError.invalidInput("Invalid longitude. Must be between -180 and 180")
+        }
+    }
+
+    private static func validateLimit(_ limit: Int?) throws {
+        if let limit = limit, limit < 1 {
+            throw AirportDataError.invalidInput("Invalid limit. Must be a positive number")
+        }
+    }
+
     /// Trims and uppercases a code, which the dataset stores in uppercase.
     private static func normalizeCode(_ code: String) -> String {
         code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -50,7 +81,7 @@ public enum AirportData {
         let code = try validCode(
             iataCode, length: 3, "Invalid IATA code format. Please provide a 3-letter code, e.g. \"LHR\""
         )
-        guard let airports = store.iataIndex[code], !airports.isEmpty else {
+        guard let airports = try loadedStore().iataIndex[code], !airports.isEmpty else {
             throw AirportDataError.noDataFound("No data found for IATA code: \(iataCode)")
         }
         return airports
@@ -66,7 +97,7 @@ public enum AirportData {
             icaoCode, length: 4, digits: true,
             "Invalid ICAO code format. Please provide a 4-character code, e.g. \"EGLL\""
         )
-        guard let airports = store.icaoIndex[code], !airports.isEmpty else {
+        guard let airports = try loadedStore().icaoIndex[code], !airports.isEmpty else {
             throw AirportDataError.noDataFound("No data found for ICAO code: \(icaoCode)")
         }
         return airports
@@ -86,7 +117,7 @@ public enum AirportData {
         guard normalized.count >= 2 else {
             throw AirportDataError.invalidInput("Search query must contain at least 2 Latin letters or digits")
         }
-        let index = store.searchIndex
+        let index = try loadedStore().searchIndex
         return index.airports.indices
             .filter { index.keys[$0].name.contains(normalized) }
             .map { index.airports[$0] }
@@ -134,7 +165,7 @@ public enum AirportData {
             }
             countryCode = cc.uppercased()
         }
-        let index = store.searchIndex
+        let index = try loadedStore().searchIndex
         return index.rank(query, options: options, countryCode: countryCode).map {
             AirportSearchResult(
                 airport: index.airports[$0.index],
@@ -158,7 +189,7 @@ public enum AirportData {
         guard !key.isEmpty, city.unicodeScalars.count <= 100 else {
             throw AirportDataError.invalidInput("City must be a non-empty string of at most 100 characters")
         }
-        return store.searchIndex.airports(forCity: key)
+        return try loadedStore().searchIndex.airports(forCity: key)
     }
 
     /// Finds all airports sharing an IATA city/metro code ("NYC" -> JFK, EWR, LGA, ...;
@@ -170,7 +201,7 @@ public enum AirportData {
         let code = try validCode(
             cityCode, length: 3, "Invalid city code format. Please provide a 3-letter code, e.g. \"NYC\""
         )
-        return store.searchIndex.airports(forCityCode: code)
+        return try loadedStore().searchIndex.airports(forCityCode: code)
     }
 
     // MARK: - Geographic Functions
@@ -182,14 +213,21 @@ public enum AirportData {
     ///   - radiusKm: Radius in kilometers.
     ///   - limit: Optional maximum number of results (the nearest ones).
     /// - Returns: An array of `AirportWithDistance` sorted by distance.
+    /// - Throws: `AirportDataError.invalidInput` if the coordinates are out of range, or the radius or
+    ///   limit is not positive.
     public static func findNearbyAirports(
         latitude: Double,
         longitude: Double,
         radiusKm: Double,
         limit: Int? = nil
-    ) -> [AirportWithDistance] {
-        let airports = store.airports
-        let index = store.indexes
+    ) throws -> [AirportWithDistance] {
+        try validateCoordinates(latitude, longitude)
+        guard radiusKm.isFinite, radiusKm > 0 else {
+            throw AirportDataError.invalidInput("Invalid radius. Must be a positive number of kilometers")
+        }
+        try validateLimit(limit)
+        let airports = try loadedStore().airports
+        let index = try loadedStore().indexes
 
         // Only the latitude band around the circle can hold matches (a degree is over 111 km).
         let latitudeDelta = radiusKm / 111
@@ -215,7 +253,7 @@ public enum AirportData {
             if distance <= radiusKm { found.append((row, distance)) }
         }
         found.sort { $0.distance != $1.distance ? $0.distance < $1.distance : $0.row < $1.row }
-        return found.prefix(limit.map { max($0, 0) } ?? found.count)
+        return found.prefix(limit ?? found.count)
             .map { AirportWithDistance(airport: airports[$0.row], distance: $0.distance) }
     }
 
@@ -240,18 +278,19 @@ public enum AirportData {
     ///   - longitude: Longitude of the reference point.
     ///   - filter: Optional filters to narrow the search, the same as for ``findAirports(_:)``.
     /// - Returns: The nearest airport with its distance rounded to 2 decimals, or `nil` if none match the filter.
+    /// - Throws: `AirportDataError.invalidInput` if the coordinates are out of range.
     public static func findNearestAirport(
         latitude: Double,
         longitude: Double,
         filter: AirportFilter? = nil
-    ) -> AirportWithDistance? {
-        let airports = store.airports
+    ) throws -> AirportWithDistance? {
+        try validateCoordinates(latitude, longitude)
+        let airports = try loadedStore().airports
         var best: (row: Int, distance: Double)?
         func consider(_ row: Int) {
             let distance = haversineDistance(
                 lat1: latitude, lon1: longitude, lat2: airports[row].latitude, lon2: airports[row].longitude
             )
-            guard distance.isFinite else { return }
             if let b = best, distance > b.distance || (distance == b.distance && row > b.row) { return }
             best = (row, distance)
         }
@@ -260,7 +299,7 @@ public enum AirportData {
             matchingRows(filter).forEach(consider)
         } else {
             // Walk outwards from the point's latitude until the band itself is farther than the best match.
-            let index = store.indexes
+            let index = try loadedStore().indexes
             var above = index.firstPosition(atOrAbove: latitude)
             var below = above - 1
             while below >= 0 || above < index.latitudes.count {
@@ -289,8 +328,8 @@ public enum AirportData {
         latitude: Double,
         longitude: Double,
         filter: NearestAirportFilter?
-    ) -> AirportWithDistance? {
-        findNearestAirport(
+    ) throws -> AirportWithDistance? {
+        try findNearestAirport(
             latitude: latitude, longitude: longitude,
             filter: filter.map {
                 AirportFilter(countryCode: $0.countryCode, type: $0.type, hasScheduledService: $0.hasScheduledService)
@@ -308,7 +347,7 @@ public enum AirportData {
         let code = try validCode(
             countryCode, length: 2, "Invalid country code format. Please provide a 2-letter code, e.g. \"US\""
         )
-        let results = airports(in: store.indexes.byCountry[code])
+        let results = try airports(in: loadedStore().indexes.byCountry[code])
         guard !results.isEmpty else {
             throw AirportDataError.noDataFound("No data found for country code: \(countryCode)")
         }
@@ -324,7 +363,7 @@ public enum AirportData {
         let code = try validCode(
             continentCode, length: 2, "Invalid continent code format. Please provide a 2-letter code, e.g. \"AS\""
         )
-        let results = airports(in: store.indexes.byContinent[code])
+        let results = try airports(in: loadedStore().indexes.byContinent[code])
         guard !results.isEmpty else {
             throw AirportDataError.noDataFound("No data found for continent code: \(continentCode)")
         }
@@ -336,9 +375,15 @@ public enum AirportData {
     ///   Use "airport" to match all airport types (large, medium, small).
     /// - Parameter limit: Optional maximum number of results.
     /// - Returns: An array of matching airports.
-    public static func getAirportsByType(_ type: String, limit: Int? = nil) -> [Airport] {
+    /// - Throws: `AirportDataError.invalidInput` if the type is blank or the limit is not positive.
+    public static func getAirportsByType(_ type: String, limit: Int? = nil) throws -> [Airport] {
+        guard !type.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AirportDataError.invalidInput("Type cannot be empty")
+        }
+        try validateLimit(limit)
+        try load()
         let rows = rowsByType(type)
-        return airports(in: rows.prefix(limit.map { max($0, 0) } ?? rows.count))
+        return airports(in: rows.prefix(limit ?? rows.count))
     }
 
     /// Finds airports by their type.
@@ -346,26 +391,22 @@ public enum AirportData {
     ///   - type: Airport type.
     ///   - limit: Optional maximum number of results.
     /// - Returns: An array of matching airports.
-    public static func getAirportsByType(_ type: AirportType, limit: Int? = nil) -> [Airport] {
-        getAirportsByType(type.rawValue, limit: limit)
+    /// - Throws: `AirportDataError.invalidInput` if the limit is not positive.
+    public static func getAirportsByType(_ type: AirportType, limit: Int? = nil) throws -> [Airport] {
+        try getAirportsByType(type.rawValue, limit: limit)
     }
 
     /// Finds all airports within a specific timezone.
     /// - Parameter timezone: Timezone identifier (e.g. "Europe/London"). A retired spelling
     ///   finds the airports under its current name: "Europe/Kiev" finds those in "Europe/Kyiv".
-    /// - Returns: An array of airports in the timezone.
-    /// - Throws: `AirportDataError.invalidInput` if the name is blank,
-    ///   `AirportDataError.noDataFound` if no airports are found.
+    /// - Returns: An array of airports in the timezone (empty if none).
+    /// - Throws: `AirportDataError.invalidInput` if the name is blank.
     public static func getAirportsByTimezone(_ timezone: String) throws -> [Airport] {
         let name = timezone.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             throw AirportDataError.invalidInput("Timezone cannot be empty")
         }
-        let results = airports(in: store.indexes.byZone[tzKey(name)])
-        guard !results.isEmpty else {
-            throw AirportDataError.noDataFound("No data found for timezone: \(timezone)")
-        }
-        return results
+        return try airports(in: loadedStore().indexes.byZone[tzKey(name)])
     }
 
     // MARK: - Advanced Functions
@@ -431,7 +472,7 @@ public enum AirportData {
                 && equal(filter.radarboxUrl, a.radarboxUrl)
                 && equal(filter.flightawareUrl, a.flightawareUrl)
         }
-        return (lists.first ?? Array(all.indices)).filter(matches)
+        return lists.first?.filter(matches) ?? all.indices.filter(matches)
     }
 
     /// Provides up to 10 autocomplete suggestions, ranked like ``search(_:options:)`` without typo
@@ -501,7 +542,7 @@ public enum AirportData {
         guard (1...1000).contains(limit) else {
             throw AirportDataError.invalidInput("Invalid limit. Must be between 1 and 1000")
         }
-        let sorted = store.largestAirports(onContinent: code, by: sortBy)
+        let sorted = try loadedStore().largestAirports(onContinent: code, by: sortBy)
         guard !sorted.isEmpty else {
             throw AirportDataError.noDataFound("No data found for continent code: \(continentCode)")
         }
@@ -763,10 +804,10 @@ public enum AirportData {
     /// Resolves an airport by IATA or ICAO code.
     private static func resolveAirport(_ code: String) throws -> Airport {
         let upper = normalizeCode(code)
-        if let airports = store.iataIndex[upper], let first = airports.first {
+        if let airports = try loadedStore().iataIndex[upper], let first = airports.first {
             return first
         }
-        if let airports = store.icaoIndex[upper], let first = airports.first {
+        if let airports = try loadedStore().icaoIndex[upper], let first = airports.first {
             return first
         }
         throw AirportDataError.noDataFound("No data found for airport code: \(code)")
@@ -786,7 +827,8 @@ public enum AirportData {
         let a =
             sin(dLat / 2) * sin(dLat / 2) + cos(degreesToRadians(lat1)) * cos(degreesToRadians(lat2)) * sin(dLon / 2)
             * sin(dLon / 2)
-        let c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        // Rounding can take `a` past 1 for opposite points on the globe.
+        let c = 2 * atan2(sqrt(a), sqrt(max(0, 1 - a)))
 
         return earthRadiusKm * c
     }
