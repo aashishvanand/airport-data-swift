@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-js/blob/main/CHANGELOG.md), which this library ports.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-24
+
+Brings the dataset in line with airport-data-js 4.2.0 (18,766 airports) and the behavior with 4.1.2, with LLM tools, more filters and a smaller, faster dataset. Some calls now need `try`, see below.
 
 ### 💥 Breaking Changes
 
@@ -40,6 +42,14 @@ Changes follow [airport-data-js](https://github.com/aashishvanand/airport-data-j
 - **`getLargestAirportsByContinent` no longer crashes on a negative limit** ([#10](https://github.com/aashishvanand/airport-data-swift/issues/10)). A limit outside 1 to 1000 or an unknown `sortBy` throws `.invalidInput`.
 - Distances between opposite points on the globe are no longer NaN because of rounding.
 - Newlines around codes, types and time zones are ignored, and the keys of a distance matrix are trimmed.
+
+### 🗃️ Data
+
+- **Runway lengths corrected** ([airport-data-js#294](https://github.com/aashishvanand/airport-data-js/issues/294)) from OurAirports: 3,340 corrected, 3,905 filled in and 6 implausible values cleared. Istanbul IST had 4,100 ft; it is 13,451. Buffalo BUF had 15 ft; it is 8,829.
+  - Results that use runway length change: `minRunwayFt` filters, `getLargestAirportsByContinent`, average runway lengths, and the order of some searches. `search("Paris")` now starts with CDG instead of ORY.
+- **Added Zaozhuang Yiyun Airport** (`ZZH`/`ZSZF`), and updated 11 city names and 10 elevations.
+- **Removed wrong ICAO codes, tracker links and elevations from 13 Dutch rail and bus stations**, such as `QYM` (Amersfoort).
+- Bishkek BSZ has its city code again.
 
 ### 🚀 Performance
 

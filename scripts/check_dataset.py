@@ -18,8 +18,6 @@ LINKS = ("website", "wikipedia", "flightradar24_url", "radarbox_url", "flightawa
 
 # Problems that come from airport-data-js. Fix them there, then remove them here.
 KNOWN = {
-    "KNS: runway_length is -10",
-    "LST: runway_length is -10",
     "YR6: iata is 'YR6'",
 }
 

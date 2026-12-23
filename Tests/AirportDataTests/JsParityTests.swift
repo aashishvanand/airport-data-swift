@@ -29,7 +29,7 @@ final class JsParityTests: XCTestCase {
             ("LON", ["LHR", "LGW", "STN", "LTN", "LCY", "SEN"]),
             ("heathrow", ["LHR"]),
             ("frankfrut", ["FRA", "HHN", "KFKR", "FFT", "QEF", "K6B4"]),
-            ("paris", ["ORY", "CDG", "BVA", "XCR", "JDP", "JPU"]),
+            ("paris", ["CDG", "ORY", "BVA", "XCR", "JDP", "JPU"]),
             ("zurich", ["ZRH", "LSMD"]),
             ("Bombay", ["BOM", "HLBU"]),
             ("lhr", ["LHR"]),
@@ -46,7 +46,7 @@ final class JsParityTests: XCTestCase {
             XCTAssertEqual(try search(query), expected, "search(\(query))")
         }
         let ny = try AirportData.search("New York")
-        XCTAssertEqual(ny[0].score, 8129.57)
+        XCTAssertEqual(ny[0].score, 8129.51)
         XCTAssertEqual(ny[0].matchType, .city)
         XCTAssertEqual(ny[1].matchType, .cityCode)
         XCTAssertEqual(try AirportData.search("KJFK")[0].matchType, .icao)
@@ -55,7 +55,7 @@ final class JsParityTests: XCTestCase {
     }
 
     func testSearchOptionsAndValidation() throws {
-        XCTAssertEqual(try search("paris", SearchOptions(limit: 3, scheduledOnly: true)), ["ORY", "CDG", "BVA"])
+        XCTAssertEqual(try search("paris", SearchOptions(limit: 3, scheduledOnly: true)), ["CDG", "ORY", "BVA"])
         XCTAssertEqual(
             try search("london", SearchOptions(types: ["large_airport"], countryCode: "gb")),
             ["LHR", "LGW", "STN", "LTN", "LCY"]
@@ -97,7 +97,7 @@ final class JsParityTests: XCTestCase {
         XCTAssertEqual(try top6("sao paulo"), ["GRU", "CGH", "RTE"])
         XCTAssertEqual(try top6("Bombay"), ["BOM"])
         XCTAssertEqual(try top6("New York"), ["JFK", "LGA", "TSS", "JRA", "NYS", "JRB"])
-        XCTAssertEqual(try top6("Paris"), ["ORY", "CDG", "KPRG", "LBG", "PRX", "PHT"])
+        XCTAssertEqual(try top6("Paris"), ["CDG", "ORY", "KPRG", "LBG", "PRX", "PHT"])
         XCTAssertEqual(try top6("Nowhere"), [])
         XCTAssertEqual(try AirportData.getAirportsByCity("London").count, 10)
         XCTAssertThrowsError(try AirportData.getAirportsByCity(" - "))
@@ -135,7 +135,7 @@ final class JsParityTests: XCTestCase {
     }
 
     func testNewFieldsFiltersAndCodes() throws {
-        XCTAssertEqual(AirportData.getAirportCount(), 18765)
+        XCTAssertEqual(AirportData.getAirportCount(), 18766)
         let faa = AirportData.findAirports(AirportFilter(faaCode: "80f"))
         XCTAssertEqual(faa.count, 1)
         XCTAssertEqual([faa[0].iata, faa[0].icao, faa[0].faaCode], ["ATE", "", "80F"])
@@ -184,9 +184,9 @@ final class JsParityTests: XCTestCase {
 
     func testSearchMatchesMultiWordTypos() throws {
         let cases: [(String, String, Double)] = [
-            ("John F Kenedy", "JFK", 929.57),
-            ("Charles de Gaule", "CDG", 926.81),
-            ("Kenedy Internatonal", "JFK", 729.57),
+            ("John F Kenedy", "JFK", 929.51),
+            ("Charles de Gaule", "CDG", 928.83),
+            ("Kenedy Internatonal", "JFK", 729.51),
             ("heathrow airprt", "LHR", 927.8),
         ]
         for (query, want, score) in cases {
