@@ -39,7 +39,7 @@ def problems(airports):
             if a.get(key) and not re.fullmatch(pattern, a[key]):
                 yield f"{name}: {key} is {a[key]!r}"
         if not is_number(a.get("latitude"), -90, 90) or not is_number(a.get("longitude"), -180, 180):
-            yield f"{name}: coordinates are {a.get('latitude')!r}, {a.get('longitude')!r}"
+            yield f"{name}: coordinates are missing or out of range"
         if not is_number(a.get("utc"), -12, 14):
             yield f"{name}: utc is {a.get('utc')!r}"
         if a.get("elevation_ft") not in (None, "") and not is_number(a["elevation_ft"], -1500, 15000):
