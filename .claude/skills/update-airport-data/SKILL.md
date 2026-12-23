@@ -61,7 +61,7 @@ airports with `data/airports.json`.
 If the upstream tool definitions (`src/tools.ts`) changed, regenerate them too. A new tool needs a case in
 `AirportTools.swift`, or a line in the script's `NOT_PORTED`:
 ```bash
-node scripts/generate_tool_schemas.mjs ../airport-data-js   # writes Sources/AirportData/ToolSchemas.swift
+node scripts/generate_tool_schemas.mjs   # reads main on GitHub, writes Sources/AirportData/ToolSchemas.swift
 ```
 
 ## 4. Check for dependency updates

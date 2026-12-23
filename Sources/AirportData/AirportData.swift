@@ -327,15 +327,13 @@ public enum AirportData {
     public static func findNearestAirport(
         latitude: Double,
         longitude: Double,
-        filter: NearestAirportFilter
+        filter: NearestAirportFilter?
     ) throws -> AirportWithDistance? {
         try findNearestAirport(
             latitude: latitude, longitude: longitude,
-            filter: AirportFilter(
-                countryCode: filter.countryCode,
-                type: filter.type,
-                hasScheduledService: filter.hasScheduledService
-            ))
+            filter: filter.map {
+                AirportFilter(countryCode: $0.countryCode, type: $0.type, hasScheduledService: $0.hasScheduledService)
+            })
     }
 
     // MARK: - Filtering Functions
