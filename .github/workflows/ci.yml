@@ -2,30 +2,128 @@ name: CI
 
 on:
   push:
-    branches: [ "main", "release" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main", "release" ]
+  # release.yml runs these same tests before it publishes.
+  workflow_call:
 
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
+  # All Linux checks. Every Swift version is tested on one runner, one after the other. Each version
+  # has its own scratch path so no build output is shared between compilers, and a
+  # failure in one version does not stop the others from being tested.
   test:
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        swift-version: ['5.10', '6.0', '6.1', '6.2']
+    timeout-minutes: 30
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v6
-
-    - name: Setup Swift ${{ matrix.swift-version }}
-      uses: swift-actions/setup-swift@v2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        swift-version: ${{ matrix.swift-version }}
+        persist-credentials: false
 
-    - name: Build
-      run: swift build -v
+    - name: Validate the dataset
+      run: python3 scripts/check_dataset.py
 
-    - name: Run tests
-      run: swift test -v
+    - name: Check that the bundled resource is up to date
+      if: ${{ !cancelled() }}
+      run: |
+        python3 scripts/generate_resource.py
+        git diff --exit-code --stat -- Sources/AirportData/Resources
+
+    # setup-swift has no Swift 5.9 for Ubuntu 24.04, so the oldest supported version runs in its official image.
+    - name: Build and test (Swift 5.9)
+      if: ${{ !cancelled() }}
+      run: >
+        docker run --rm --volume "$PWD:/package:ro" --workdir /package
+        swift:5.9-jammy@sha256:006635153a77dfc9d096dfc954b362d9017f1560d74c357100b50429bf5174c7
+        swift test --scratch-path /tmp/build
+
+    - name: Setup Swift 5.10
+      id: swift-5-10
+      if: ${{ !cancelled() }}
+      uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      with:
+        swift-version: '5.10'
+
+    - name: Build and test (Swift 5.10)
+      if: ${{ !cancelled() && steps.swift-5-10.outcome == 'success' }}
+      run: |
+        swift --version 2>&1 | tee /dev/stderr | grep -qF 'Swift version 5.10'
+        swift build -v --scratch-path .build/5.10
+        swift test -v --scratch-path .build/5.10
+
+    - name: Setup Swift 6.0
+      id: swift-6-0
+      if: ${{ !cancelled() }}
+      uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      with:
+        swift-version: '6.0'
+
+    - name: Build and test (Swift 6.0)
+      if: ${{ !cancelled() && steps.swift-6-0.outcome == 'success' }}
+      run: |
+        swift --version 2>&1 | tee /dev/stderr | grep -qF 'Swift version 6.0'
+        swift build -v --scratch-path .build/6.0
+        swift test -v --scratch-path .build/6.0
+
+    - name: Setup Swift 6.1
+      id: swift-6-1
+      if: ${{ !cancelled() }}
+      uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      with:
+        swift-version: '6.1'
+
+    - name: Build and test (Swift 6.1)
+      if: ${{ !cancelled() && steps.swift-6-1.outcome == 'success' }}
+      run: |
+        swift --version 2>&1 | tee /dev/stderr | grep -qF 'Swift version 6.1'
+        swift build -v --scratch-path .build/6.1
+        swift test -v --scratch-path .build/6.1
+
+    - name: Setup Swift 6.2
+      id: swift-6-2
+      if: ${{ !cancelled() }}
+      uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2.4.0
+      with:
+        swift-version: '6.2'
+
+    - name: Build and test (Swift 6.2)
+      if: ${{ !cancelled() && steps.swift-6-2.outcome == 'success' }}
+      run: |
+        swift --version 2>&1 | tee /dev/stderr | grep -qF 'Swift version 6.2'
+        swift build -v --scratch-path .build/6.2
+        swift test -v --enable-code-coverage --scratch-path .build/6.2
+
+    - name: Report test coverage
+      if: ${{ !cancelled() && steps.swift-6-2.outcome == 'success' }}
+      run: python3 scripts/coverage_summary.py "$(swift test --show-codecov-path --scratch-path .build/6.2)" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Build in Swift 6 language mode (strict concurrency)
+      if: ${{ !cancelled() && steps.swift-6-2.outcome == 'success' }}
+      run: swift build --scratch-path .build/swift6 -Xswiftc -swift-version -Xswiftc 6
+
+    - name: Lint
+      if: ${{ !cancelled() && steps.swift-6-2.outcome == 'success' }}
+      run: swift format lint --strict --recursive Sources Tests Package.swift
+
+  # Apple platforms need a macOS runner.
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Build and test (macOS)
+      run: swift test
+
+    - name: Build (iOS Simulator)
+      if: ${{ !cancelled() }}
+      run: xcodebuild build -scheme airport-data -destination 'generic/platform=iOS Simulator' -quiet

@@ -6,15 +6,19 @@ description: Sync data/airports.json from airport-data-js into airport-data-swif
 # Update airport data (airport-data-swift)
 
 `airport-data-js` is the source of truth for the dataset. This repo ships a copy of it.
-Work from the repo root (`/Users/aashishvanand/Code/airport-data-swift`).
+Work from the repo root. The weekly `data-sync` workflow opens an issue when upstream has newer data.
 
 ## 1. Get the new data
 
 ```bash
 git checkout main && git pull --ff-only
-git -C ../airport-data-js fetch origin
-git -C ../airport-data-js show origin/main:data/airports.json > data/airports.json
+curl -fsSL -o data/airports.json https://raw.githubusercontent.com/aashishvanand/airport-data-js/main/data/airports.json
 git diff --stat data/airports.json   # nothing changed? stop, there is nothing to release
+```
+
+Then validate it. Report new problems upstream; list only accepted ones in the script's `KNOWN`, and drop entries that are fixed:
+```bash
+python3 scripts/check_dataset.py
 ```
 
 ## 2. Scan field types before touching code
@@ -40,19 +44,25 @@ EOF
 
 If a field gains a new type (`NoneType`, `str` in a numeric field, and so on), check that the decoder below handles it
 and add a test for it. Also read the top of the upstream changelog for data fixes and breaking type changes:
-`git -C ../airport-data-js show origin/main:CHANGELOG.md | head -80`.
+`curl -fsSL https://raw.githubusercontent.com/aashishvanand/airport-data-js/main/CHANGELOG.md | head -80`.
 
-Decoder: `AirportDataStore` loads the bundled resource with `JSONSerialization` and reads numbers with `as? NSNumber`,
-so `null` becomes `nil`.
+Decoder: `AirportDataStore.decodeAirports` reads the packed resource with `JSONSerialization`; `null` becomes `nil`.
 
 ## 3. Regenerate derived files
 
-The bundled resource is a compact, normalized copy of the data, with `utc`/`latitude`/`longitude` as floats, `scheduled_service` as a bool and missing ints as null.
-Regenerate it with:
+The bundled resource holds the data column by column (see the top of the script for the format). The script stops if an
+airport has no coordinates or a field it does not know, and checks that it can restore every row.
 ```bash
 python3 scripts/generate_resource.py   # writes Sources/AirportData/Resources/airports.json
 ```
-If you change the script, make sure it still reproduces the previous resource byte-for-byte from the previous `data/airports.json`.
+If you change the format, change `FORMAT` in the script and `decodeAirports` with it. `DatasetTests` compares the loaded
+airports with `data/airports.json`.
+
+If the upstream tool definitions (`src/tools.ts`) changed, regenerate them too. A new tool needs a case in
+`AirportTools.swift`, or a line in the script's `NOT_PORTED`:
+```bash
+node scripts/generate_tool_schemas.mjs   # reads main on GitHub, writes Sources/AirportData/ToolSchemas.swift
+```
 
 ## 4. Check for dependency updates
 
@@ -62,7 +72,7 @@ There are no package dependencies. Check `.github/workflows/*.yml` action versio
 
 Add a `CHANGELOG.md` entry for the new version, listing the upstream data fixes.
 
-There's no version file. The version comes from the merge commit's subject on `release` (see step 8).
+Set the new version in `VERSION`, which the release workflow reads. It must have an entry in `CHANGELOG.md`.
 Update the `from:` version in the README's install snippet.
 Check the existing tags with `git ls-remote --tags origin`. They have no `v` prefix, for example `1.0.1`.
 
@@ -83,7 +93,7 @@ untracked local files. Also add any source or test file you changed (for example
 
 ```bash
 git checkout -b data/sync-X.Y.Z
-git add CHANGELOG.md data/airports.json Sources/AirportData/Resources/airports.json
+git add VERSION README.md CHANGELOG.md data/airports.json Sources/AirportData/Resources/airports.json
 git commit -m "feat: sync airport data with airport-data-js and bump version to X.Y.Z"
 git push -u origin HEAD
 gh pr create --base main --fill
@@ -100,9 +110,15 @@ gh pr create --base release --head main --title "Release X.Y.Z" --body "<summary
 `release` holds merge commits that are not on `main`, so don't fast-forward it; always merge through a pull request.
 They need no merging back into `main`.
 
-The workflow reads `X.Y.Z` from the subject of the latest commit on `release`, then tags it and creates a GitHub Release.
-GitHub's default merge subject ("Merge pull request #N ...") has no version, so set it when merging:
+The workflow reads the version from `VERSION`, runs CI, then tags the commit and creates a GitHub Release. It stops if the
+tag already exists.
 ```bash
 gh pr merge <number> --merge --subject "Release X.Y.Z"
 ```
-Check the result with `git ls-remote --tags origin`.
+Check that both the tag and the GitHub Release exist:
+```bash
+git ls-remote --tags origin X.Y.Z
+gh release view X.Y.Z
+```
+If only the tag exists, a rerun of the workflow stops at the tag check. Create the release by hand:
+`gh release create X.Y.Z --verify-tag --title X.Y.Z --generate-notes`.

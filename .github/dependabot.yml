@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: "swift"
+    directory: "/"
+    schedule: {interval: "weekly", day: "thursday", time: "03:00", timezone: "Asia/Singapore"}
+    cooldown: {default-days: 7}
+    open-pull-requests-limit: 3
+    commit-message: {prefix: "chore(deps)"}
+    groups: {swift-minor-patch: {patterns: ["*"], update-types: ["minor", "patch"]}}
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule: {interval: "weekly", day: "monday", time: "03:00", timezone: "Asia/Singapore"}
+    cooldown: {default-days: 7}
+    open-pull-requests-limit: 3
+    commit-message: {prefix: "chore(deps)"}
+    groups: {github-actions: {patterns: ["*"]}}
+    ignore:
+      # The only v3 release is a beta that fails GPG verification on Linux:
+      # https://github.com/swift-actions/setup-swift/issues/798
+      # Remove this once a stable v3 is out.
+      - dependency-name: "swift-actions/setup-swift"
+        update-types: ["version-update:semver-major"]

@@ -13,7 +13,7 @@ Add the following to your `Package.swift` dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/aashishvanand/airport-data-swift.git", from: "1.1.0")
+    .package(url: "https://github.com/aashishvanand/airport-data-swift.git", from: "2.0.0")
 ]
 ```
 
@@ -51,6 +51,7 @@ https://github.com/aashishvanand/airport-data-swift.git
 - Code validation utilities
 - Airport ranking by runway length and elevation
 - Thread-safe with lazy loading and in-memory caching
+- Tool definitions and a dispatcher for LLM function calling (`airportTools`, `executeTool`)
 - Zero external dependencies
 - Supports iOS 13+, macOS 10.15+, tvOS 13+, watchOS 6+
 
@@ -59,11 +60,11 @@ https://github.com/aashishvanand/airport-data-swift.git
 Each `Airport` struct contains the following properties:
 
 ```swift
-public struct Airport {
+public struct Airport: Codable, Hashable, Identifiable {
     let iata: String              // 3-letter IATA code
     let icao: String              // 4-letter ICAO code
     let time: String              // Timezone identifier (e.g. "Asia/Singapore")
-    let utc: Double               // UTC offset in hours (July snapshot, ignores DST: use getUtcOffset)
+    var utc: Double               // Deprecated: July snapshot that ignores DST. Use getUtcOffset
     let countryCode: String       // 2-letter ISO country code
     let continent: String         // 2-letter continent code (AS, EU, NA, SA, AF, OC, AN)
     let airport: String           // Airport name
@@ -71,6 +72,7 @@ public struct Airport {
     let longitude: Double         // Longitude coordinate
     let elevationFt: Int?         // Elevation in feet
     let type: String              // Airport type
+    var airportType: AirportType? // The type as an enum
     let scheduledService: Bool    // Has scheduled commercial service
     let wikipedia: String         // Wikipedia URL
     let website: String           // Airport website URL
@@ -102,7 +104,7 @@ let airports = try AirportData.searchByName("Singapore")
 print(airports.count) // Multiple airports matching "Singapore"
 
 // Find nearby airports (within 50km of coordinates)
-let nearby = AirportData.findNearbyAirports(latitude: 1.35019, longitude: 103.994003, radiusKm: 50)
+let nearby = try AirportData.findNearbyAirports(latitude: 1.35019, longitude: 103.994003, radiusKm: 50)
 print(nearby) // Airports near Singapore Changi
 ```
 
@@ -177,9 +179,9 @@ let nyc = try AirportData.getAirportsByCityCode("NYC") // JFK, EWR, LGA, ...
 Finds airports within a specified radius of given coordinates.
 
 ```swift
-let nearby = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100)
+let nearby = try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100)
 // Returns airports within 100km of London, sorted by distance
-let closest3 = AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100, limit: 3)
+let closest3 = try AirportData.findNearbyAirports(latitude: 51.5074, longitude: -0.1278, radiusKm: 100, limit: 3)
 ```
 
 #### `calculateDistance(_:_:)`
@@ -191,17 +193,18 @@ let distance = try AirportData.calculateDistance("LHR", "JFK")
 ```
 
 #### `findNearestAirport(latitude:longitude:filter:)`
-Finds the single nearest airport to given coordinates, optionally with filters.
+Finds the single nearest airport to given coordinates, optionally with the same filters as `findAirports`.
+The distance is in kilometers, rounded to 2 decimals.
 
 ```swift
 // Find nearest airport to coordinates
-let nearest = AirportData.findNearestAirport(latitude: 1.35019, longitude: 103.994003)
+let nearest = try AirportData.findNearestAirport(latitude: 1.35019, longitude: 103.994003)
 
 // Find nearest large airport with scheduled service
-let nearestHub = AirportData.findNearestAirport(
+let nearestHub = try AirportData.findNearestAirport(
     latitude: 1.35019,
     longitude: 103.994003,
-    filter: NearestAirportFilter(type: "large_airport", hasScheduledService: true)
+    filter: AirportFilter(type: "large_airport", hasScheduledService: true)
 )
 ```
 
@@ -227,14 +230,14 @@ let asianAirports = try AirportData.getAirportByContinent("AS")
 Finds airports by their type.
 
 ```swift
-let largeAirports = AirportData.getAirportsByType("large_airport")
+let largeAirports = try AirportData.getAirportsByType("large_airport")
 // Types: large_airport, medium_airport, small_airport, heliport, seaplane_base
 
 // Use "airport" to match all airport types
-let allAirports = AirportData.getAirportsByType("airport")
+let allAirports = try AirportData.getAirportsByType("airport")
 
 // At most 5 results
-let firstFive = AirportData.getAirportsByType("large_airport", limit: 5)
+let firstFive = try AirportData.getAirportsByType("large_airport", limit: 5)
 ```
 
 #### `getAirportsByTimezone(_:)`
@@ -264,6 +267,9 @@ let longRunwayAirports = AirportData.findAirports(AirportFilter(
 
 // City, metro code and FAA identifier filters
 let nycAirports = AirportData.findAirports(AirportFilter(cityCode: "NYC"))
+
+// Time zone; retired names such as "Europe/Kiev" work too
+let kyivTime = AirportData.findAirports(AirportFilter(time: "Europe/Kyiv"))
 ```
 
 #### `getAutocompleteSuggestions(_:)`
@@ -337,14 +343,14 @@ print(stats.byCountry)  // Count by country code
 ```
 
 #### `getLargestAirportsByContinent(_:limit:sortBy:)`
-Gets the largest airports on a continent by runway length or elevation.
+Gets the largest airports on a continent by runway length or elevation. `limit` is 1 to 1000.
 
 ```swift
 // Top 5 by runway length
-let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: "runway")
+let airports = try AirportData.getLargestAirportsByContinent("AS", limit: 5, sortBy: .runway)
 
 // Top 10 by elevation
-let highAltitude = try AirportData.getLargestAirportsByContinent("SA", limit: 10, sortBy: "elevation")
+let highAltitude = try AirportData.getLargestAirportsByContinent("SA", limit: 10, sortBy: .elevation)
 ```
 
 ### Bulk Operations
@@ -403,9 +409,32 @@ Checks if an airport has scheduled commercial service.
 let operational = try AirportData.isAirportOperational("SIN")  // true
 ```
 
+### LLM Tools
+
+`airportTools` holds a JSON Schema definition for each function, the same ones as in
+[airport-data-js](https://github.com/aashishvanand/airport-data-js). Pass them to a model, then run its calls with `executeTool`,
+which rejects unknown tools and checks the arguments against the schema first.
+
+```swift
+// Anthropic takes the schema as `input_schema`, OpenAI as `parameters`
+let tools = AirportData.airportTools.map {
+    ["name": $0.name, "description": $0.description, "input_schema": $0.parameters.anyValue] as [String: Any]
+}
+
+let result = try AirportData.executeTool(name: "search", arguments: ["query": "New York", "limit": 3])
+result[0]?["iata"]  // "JFK"
+
+// Or with JSON text in and out
+let json = try AirportData.executeTool(name: "getAirportByIata", argumentsJSON: #"{"iataCode": "LHR"}"#)
+```
+
 ## Error Handling
 
-Methods that can fail throw `AirportDataError`:
+Methods that can fail throw `AirportDataError`: `.invalidInput` for malformed input, such as a 2-letter
+IATA code, `.noDataFound` when nothing matches, and `.dataUnavailable` if the bundled dataset cannot be loaded.
+
+The dataset loads on first use. Call `try AirportData.load()` to load it earlier, for example at launch. Functions
+that do not throw, such as `findAirports`, find nothing if it cannot be loaded.
 
 ```swift
 do {
@@ -420,7 +449,7 @@ do {
 ### Find airports near a city
 
 ```swift
-let parisAirports = AirportData.findNearbyAirports(latitude: 48.8566, longitude: 2.3522, radiusKm: 100)
+let parisAirports = try AirportData.findNearbyAirports(latitude: 48.8566, longitude: 2.3522, radiusKm: 100)
 print("Found \(parisAirports.count) airports near Paris")
 for result in parisAirports {
     print("\(result.airport.iata) - \(result.airport.airport) (\(Int(result.distance)) km)")
@@ -493,10 +522,13 @@ for code in codes {
 | Python | [airport-data-python](https://github.com/aashishvanand/airport-data-python) |
 | Dart/Flutter | [airport-data-dart](https://github.com/aashishvanand/airport-data-dart) |
 | Rust | [airport-data-rust](https://github.com/aashishvanand/airport-data-rust) |
+| Go | [airport-data-go](https://github.com/aashishvanand/airport-data-go) |
+| Kotlin | [airport-data-kotlin](https://github.com/aashishvanand/airport-data-kotlin) |
 
 ## Data Source
 
-This library uses a comprehensive dataset of worldwide airports with regular updates to ensure accuracy and completeness.
+The dataset is maintained in [airport-data-js](https://github.com/aashishvanand/airport-data-js) and draws on
+[OurAirports](https://ourairports.com/data/), whose data is in the public domain.
 
 ## License
 

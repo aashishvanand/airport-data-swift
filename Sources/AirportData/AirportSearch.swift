@@ -39,7 +39,7 @@ public struct SearchOptions: Sendable {
 }
 
 /// An airport returned by ``AirportData/search(_:options:)``, with ranking details.
-public struct AirportSearchResult: Sendable {
+public struct AirportSearchResult: Equatable, Sendable {
     public let airport: Airport
     /// Relevance score (higher is better). Only meaningful for ordering.
     public let score: Double
@@ -230,7 +230,9 @@ final class SearchIndex: @unchecked Sendable {
         let upper = query.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let qTokens = q.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         let maxEdits = q.count >= 8 ? 2 : (q.count >= 4 ? 1 : 0)
-        let typeFilter: Set<String>? = (options.types?.isEmpty ?? true) ? nil : Set(options.types!.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        let typeFilter: Set<String>? =
+            (options.types?.isEmpty ?? true)
+            ? nil : Set(options.types!.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
 
         func passes(_ a: Airport) -> Bool {
             if options.scheduledOnly && !a.scheduledService { return false }
@@ -280,7 +282,10 @@ final class SearchIndex: @unchecked Sendable {
             var used = [Bool](repeating: false, count: nameTokens.count)
             func assign(_ pos: Int, _ total: Int) {
                 if total >= best { return }
-                if pos == order.count { best = total; return }
+                if pos == order.count {
+                    best = total
+                    return
+                }
                 for option in candidates[order[pos]] {
                     if total + option.d >= best { break }
                     if used[option.j] { continue }
@@ -301,31 +306,43 @@ final class SearchIndex: @unchecked Sendable {
             var matchType = SearchMatchType.name
 
             if !a.iata.isEmpty && a.iata == upper {
-                score = 10000; matchType = .iata
+                score = 10000
+                matchType = .iata
             } else if !a.icao.isEmpty && a.icao == upper {
-                score = 9500; matchType = .icao
+                score = 9500
+                matchType = .icao
             } else if !a.cityCode.isEmpty && a.cityCode == upper && upper.count == 3 {
-                score = 9000; matchType = .cityCode
+                score = 9000
+                matchType = .cityCode
             } else if hasCity && (key.city == q || key.cityBase == q) {
-                score = 8000; matchType = .city
+                score = 8000
+                matchType = .city
                 if !a.cityCode.isEmpty && a.type != "closed" && !matchedCityCodes.contains(a.cityCode) {
                     matchedCityCodes.append(a.cityCode)
                 }
             } else if hasCity && key.city.hasPrefix(q) {
-                score = 7000; matchType = .city
+                score = 7000
+                matchType = .city
             } else if key.name.hasPrefix(q) {
-                score = 6500; matchType = .name
+                score = 6500
+                matchType = .name
             } else if qTokens.allSatisfy({ t in key.nameTokens.contains { $0.hasPrefix(t) } })
-                && (qTokens.count == 1 || prefixesDistinctWords(qTokens, key.nameTokens)) {
-                score = 5000; matchType = .name
+                && (qTokens.count == 1 || prefixesDistinctWords(qTokens, key.nameTokens))
+            {
+                score = 5000
+                matchType = .name
             } else if key.name.contains(q) {
-                score = 4000; matchType = .name
+                score = 4000
+                matchType = .name
             } else if hasCity && key.city.contains(q) {
-                score = 4000; matchType = .city
+                score = 4000
+                matchType = .city
             } else if !a.iata.isEmpty && q.count == 2 && a.iata.hasPrefix(upper) {
-                score = 3000; matchType = .iata
+                score = 3000
+                matchType = .iata
             } else if !a.icao.isEmpty && upper.count >= 3 && a.icao.hasPrefix(upper) {
-                score = 3000; matchType = .icao
+                score = 3000
+                matchType = .icao
             } else if options.fuzzy && maxEdits > 0 {
                 var best = maxEdits + 1
                 if hasCity { best = Self.boundedEditDistance(qBytes, Array(key.city.utf8), maxEdits) }
@@ -340,7 +357,8 @@ final class SearchIndex: @unchecked Sendable {
                     }
                 }
                 if best <= maxEdits {
-                    score = 1000 - Double(best) * 200; matchType = .fuzzy
+                    score = 1000 - Double(best) * 200
+                    matchType = .fuzzy
                 }
             }
 
@@ -378,7 +396,7 @@ final class SearchIndex: @unchecked Sendable {
 /// A small bipartite match: a word takes a free name word, or moves its owner elsewhere.
 func prefixesDistinctWords(_ qTokens: [String], _ nameTokens: [String]) -> Bool {
     if qTokens.count > nameTokens.count { return false }
-    var owner = [Int?](repeating: nil, count: nameTokens.count) // name word -> query word
+    var owner = [Int?](repeating: nil, count: nameTokens.count)  // name word -> query word
     func place(_ qi: Int, _ seen: inout [Bool]) -> Bool {
         for ni in nameTokens.indices where !seen[ni] && nameTokens[ni].hasPrefix(qTokens[qi]) {
             seen[ni] = true

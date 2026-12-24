@@ -1,0 +1,51 @@
+name: Data sync check
+
+# Compares data/airports.json with airport-data-js, where the dataset is maintained, and opens an
+# issue when it has changed. It changes nothing itself: a sync also needs a changelog entry and
+# sometimes new test values. See .claude/skills/update-airport-data/SKILL.md for the steps.
+
+on:
+  schedule:
+    - cron: '0 8 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-sync
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Compare with airport-data-js
+      env:
+        GH_TOKEN: ${{ github.token }}
+        UPSTREAM: https://raw.githubusercontent.com/aashishvanand/airport-data-js/main/data/airports.json
+      run: |
+        curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/upstream.json" "$UPSTREAM"
+        python3 scripts/compare_dataset.py data/airports.json "$RUNNER_TEMP/upstream.json" > "$RUNNER_TEMP/body.md"
+        if [ ! -s "$RUNNER_TEMP/body.md" ]; then
+          echo "The dataset is up to date." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+
+        gh label create data-sync --color 0E8A16 --description "airport-data-js has newer data" 2>/dev/null || true
+        OPEN=$(gh issue list --label data-sync --state open --limit 1 --json number --jq '.[0].number // empty')
+        if [ -n "$OPEN" ]; then
+          gh issue edit "$OPEN" --body-file "$RUNNER_TEMP/body.md"
+        else
+          gh issue create --title "Sync the dataset with airport-data-js" --label data-sync --body-file "$RUNNER_TEMP/body.md"
+        fi
